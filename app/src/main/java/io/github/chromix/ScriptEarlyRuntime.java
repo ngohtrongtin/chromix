@@ -1,0 +1,1268 @@
+package io.github.chromix;
+
+import android.os.Handler;
+import android.os.Looper;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.InputStream;
+import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+/** Future-document registration and remote-object transport; page scripts never receive Java objects. */
+final class ScriptEarlyRuntime {
+    static final class Handle {
+        final Connection connection;
+        final ScriptDevTools client;
+        final ScriptStore.Entry entry;
+        final String objectId, key, token, announce, url, realm;
+        final ScriptFrames.Context context;
+        boolean attached;
+        boolean wakeQueued;
+        volatile String failure;
+        final double timeOrigin;
+        Handle(Connection connection, Prepared prepared, String objectId, String url,
+                ScriptFrames.Context context, double timeOrigin, boolean fallback) {
+            this.connection = connection; this.client = connection.client; this.entry = prepared.entry; this.objectId = objectId;
+            this.key = prepared.key; this.token = prepared.token; this.announce = fallback ? prepared.fallbackAnnounce : prepared.announce;
+            this.url = url; this.context = context; this.timeOrigin = timeOrigin;
+            realm = fallback ? "content" : prepared.realm;
+        }
+        boolean live() { return client != null && client == connection.client && !client.isClosed() && connection.frames.live(context); }
+        boolean archived() { return client != null && client == connection.client && !client.isClosed() && connection.frames.archived(context); }
+        boolean belongs(double rootTimeOrigin) {
+            return live() && context.document.timeOrigin != null && context.document.timeOrigin == timeOrigin
+                    && connection.frames.belongs(context, rootTimeOrigin);
+        }
+        boolean mainFrame() { return context.document == context.document.top; }
+        String currentUrl() { return context.document.url; }
+        boolean sameFrame(Handle other) { return context.document == other.context.document; }
+    }
+    private static final class Prepared {
+        final ScriptStore.Entry entry;
+        final String key = "__userscript_" + UUID.randomUUID().toString().replace("-", "");
+        final String token = UUID.randomUUID().toString(), announce = UUID.randomUUID().toString();
+        final String fallbackAnnounce = UUID.randomUUID().toString();
+        final String realm;
+        String source, fallbackSource, policy, values;
+        Prepared(ScriptStore.Entry entry) {
+            this(entry, entry.script.pageWorld() || entry.script.autoWorld() ? "page" : "content");
+        }
+        Prepared(ScriptStore.Entry entry, String realm) {
+            this.entry = entry; this.realm = realm;
+        }
+    }
+    static final class Target {
+        final String session, parent;
+        final Map<String, String> registrations = new HashMap<>();
+        String pagePrimRegistration;
+        String pageFlushRegistration;
+        volatile boolean initialized, waitingForDebugger, nativelyInherited;
+        volatile CompletableFuture<JSONObject> childDiscovery;
+        String anchorRegistration;
+        volatile String failure;
+        Target(String session, String parent) { this.session = session; this.parent = parent; }
+
+        boolean ready() {
+            CompletableFuture<JSONObject> discovery = childDiscovery;
+            return initialized && (discovery == null || discovery.isDone() && !discovery.isCompletedExceptionally());
+        }
+    }
+
+    static boolean applyInherited(Target target, Map<String, String> inherited) {
+        if (target == null || inherited == null) return false;
+        target.nativelyInherited = true;
+        for (Map.Entry<String, String> entry : inherited.entrySet()) {
+            if ("__anchor__".equals(entry.getKey())) target.anchorRegistration = entry.getValue();
+            else if ("__page_prim__".equals(entry.getKey())) target.pagePrimRegistration = entry.getValue();
+            else if ("__page_flush__".equals(entry.getKey())) target.pageFlushRegistration = entry.getValue();
+            else target.registrations.put(entry.getKey(), entry.getValue());
+        }
+        return true;
+    }
+
+    @FunctionalInterface
+    interface CleanupTransport {
+        CompletableFuture<?> command(String session, String method, Map<String, Object> arguments);
+    }
+
+    /** Release every known target even when a renderer has already disappeared. */
+    static CompletableFuture<Void> releaseTargets(Collection<Target> targets, String binding, CleanupTransport transport) {
+        List<Target> snapshot = new ArrayList<>(targets);
+        // A root auto-attach reset detaches its children. Queue their cleanup first.
+        snapshot.sort(Comparator.comparing(target -> target.session.isEmpty()));
+        List<CompletableFuture<?>> pending = new ArrayList<>();
+        for (Target target : snapshot) if (target.waitingForDebugger && !target.session.isEmpty())
+            cleanupCommand(transport, pending, target.session, "Runtime.runIfWaitingForDebugger", Collections.emptyMap());
+        for (Target target : snapshot) {
+            Set<String> identifiers = new LinkedHashSet<>(target.registrations.values());
+            if (target.pagePrimRegistration != null) identifiers.add(target.pagePrimRegistration);
+            if (target.pageFlushRegistration != null) identifiers.add(target.pageFlushRegistration);
+            if (target.anchorRegistration != null) identifiers.add(target.anchorRegistration);
+            for (String id : identifiers) cleanupCommand(transport, pending, target.session,
+                    "Page.removeScriptToEvaluateOnNewDocument", Map.of("identifier", id));
+            cleanupCommand(transport, pending, target.session, "Runtime.removeBinding", Map.of("name", binding));
+            cleanupCommand(transport, pending, target.session, "Runtime.disable", Collections.emptyMap());
+            cleanupCommand(transport, pending, target.session, "Page.disable", Collections.emptyMap());
+        }
+        for (Target target : snapshot) cleanupCommand(transport, pending, target.session, "Target.setAutoAttach",
+                Map.of("autoAttach", false, "waitForDebuggerOnStart", false, "flatten", true));
+        return CompletableFuture.allOf(pending.toArray(new CompletableFuture<?>[0]));
+    }
+
+    private static void cleanupCommand(CleanupTransport transport, List<CompletableFuture<?>> pending,
+            String session, String method, Map<String, Object> arguments) {
+        try { pending.add(transport.command(session, method, arguments).handle((value, failure) -> null)); }
+        catch (RuntimeException ignored) { /* Keep releasing other targets; the caller always closes the socket. */ }
+    }
+    private boolean closed;
+    private final Runnable ticker = this::tick;
+    private final ScriptStore store;
+    private final ScriptEngine engine;
+    private final String runtime, bootstrap, urlPattern, pagePrimTemplate, pageFlushTemplate;
+    private final JSONObject platform;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final long startedAt = android.os.SystemClock.uptimeMillis();
+    private final ExecutorService preparation = Executors.newFixedThreadPool(2, ReloadWorkers.named("Script-preparation"));
+    private final ExecutorService transport = Executors.newFixedThreadPool(3, ReloadWorkers.named("Script-transport"));
+    volatile Consumer<String> diagnosticListener;
+    private record Demand(long scriptRevision, boolean scripts) { }
+    private Demand cachedDemand;
+
+    private synchronized Demand demand() {
+        long scriptRev = store.scriptConfigurationRevision();
+        if (cachedDemand == null || cachedDemand.scriptRevision != scriptRev) {
+            boolean scripts = store.allowed("global") && store.all().stream().anyMatch(
+                    e -> e.enabled && e.script.limitations.isEmpty() && e.script.needsPreload());
+            cachedDemand = new Demand(scriptRev, scripts);
+        }
+        return cachedDemand;
+    }
+    // Retain connections until tick can explicitly close sockets for collected owners.
+    private final List<Connection> connections = new ArrayList<>();
+
+    private Connection connection(Object contents) {
+        for (Connection connection : connections) if (connection.contents.get() == contents) return connection;
+        return null;
+    }
+
+    private static String loadResource(String name) throws Exception {
+        return ScriptEngine.runtimeResource(name);
+    }
+
+    ScriptEarlyRuntime(ScriptStore store, ScriptEngine engine, String runtime, JSONObject platform) throws Exception {
+        this.store = store; this.engine = engine; this.runtime = runtime; this.platform = platform;
+        bootstrap = loadResource("early-bootstrap.js");
+        urlPattern = loadResource("url-pattern.js");
+        pagePrimTemplate = loadResource("page-prim.js");
+        pageFlushTemplate = loadResource("page-flush.js");
+        main.postDelayed(ticker, 1000);
+    }
+
+    void observe(Object contents) {
+        if (closed) return;
+        try {
+            if (contents == null || ChromeHost.destroyed(contents)
+                    || ChromeHost.incognito(contents)) return;
+            Connection connection = connection(contents);
+            if (connection == null) {
+                Object tab = ScriptBrowser.findTab(contents);
+                connection = new Connection(contents, ChromeHost.tabId(tab));
+                connections.add(connection);
+            }
+            connection.refresh();
+        } catch (Throwable ignored) { /* The owner can be absent while a tab is being created. Retry at page activation. */ }
+    }
+
+    void prepareNavigation(Object contents, int tabId, long deadline) {
+        if (closed || ChromeHost.destroyed(contents) || ChromeHost.incognito(contents)) return;
+        Connection c = connection(contents);
+        if (c == null) {
+            c = new Connection(contents, tabId);
+            connections.add(c);
+        }
+        if (c.startupDeadline == 0) {
+            c.startupDeadline = deadline;
+            c.retryAfter = 0;
+        }
+        c.refresh();
+    }
+
+    private void tick() {
+        if (closed) return;
+        for (Connection connection : new ArrayList<>(connections)) {
+            Object contents = connection.contents.get();
+            try {
+                if (contents == null || ChromeHost.destroyed(contents)) {
+                    connection.dispose(); connections.remove(connection); continue;
+                }
+                connection.refresh();
+                attach(contents);
+            } catch (Throwable ignored) { }
+        }
+        main.postDelayed(ticker, 1000);
+    }
+
+    void attach(Object contents) {
+        if (closed) return;
+        Connection connection = connection(contents);
+        if (connection == null) return;
+        synchronized (connection.handles) {
+            for (Handle handle : connection.handles) if (!handle.attached && handle.client == connection.client)
+                handle.attached = engine.attachEarly(contents, handle);
+        }
+    }
+
+    boolean ready(Object contents) {
+        Connection c = connection(contents);
+        return !closed && c != null && !c.busy && c.failure == null && c.client != null
+                && !c.client.isClosed() && c.appliedConfigRevision == store.scriptConfigurationRevision()
+                && c.targets.values().stream().allMatch(Target::ready);
+    }
+
+    boolean busy(Object contents) {
+        Connection c = connection(contents);
+        return !closed && c != null && c.busy;
+    }
+
+    static long reconnectBackoffMs(boolean starting, boolean warmingUp, int failureStreak) {
+        if (starting) return 80L;
+        if (warmingUp) return 250L;
+        if (failureStreak <= 1) return 300L;
+        if (failureStreak == 2) return 1500L;
+        return 5000L;
+    }
+
+    static final long VALUES_REFRESH_DEBOUNCE_MS = 1500L;
+
+    static boolean shouldDeferValuesRefresh(boolean configChanged, boolean valuesChanged, long dirtyAgeMs) {
+        return !configChanged && valuesChanged && dirtyAgeMs >= 0 && dirtyAgeMs < VALUES_REFRESH_DEBOUNCE_MS;
+    }
+
+    void retrySoon(Object contents) {
+        if (closed || contents == null) return;
+        Connection c = connection(contents);
+        if (c == null) {
+            observe(contents);
+            return;
+        }
+        if (!c.busy && (c.client == null || c.client.isClosed())) {
+            c.refresh();
+        }
+    }
+
+    boolean injectContentNow(Object contents, ScriptStore.Entry entry, JSONObject config, double timeOrigin) {
+        if (closed) return false;
+        Connection c = connection(contents);
+        return c != null && c.injectContentNow(entry, config, timeOrigin);
+    }
+
+    void forget(Object contents) {
+        Connection c = connection(contents);
+        if (c != null) { c.dispose(); connections.remove(c); }
+    }
+
+    void close() {
+        closed = true; main.removeCallbacksAndMessages(null);
+        for (Connection c : new ArrayList<>(connections)) c.dispose();
+        connections.clear(); preparation.shutdownNow(); transport.shutdownNow();
+    }
+
+    void awaitClosed() throws InterruptedException {
+        while (!preparation.awaitTermination(1, TimeUnit.SECONDS)) { }
+        while (!transport.awaitTermination(1, TimeUnit.SECONDS)) { }
+    }
+
+    String status(Object contents) {
+        Connection c = connection(contents);
+        return c == null ? "早期脚本入口尚未连接，请刷新页面" : c.failure != null ? c.failure
+                : c.busy ? "早期脚本和依赖正在准备，完成后请刷新页面" : "早期脚本已预注册，请刷新页面";
+    }
+
+    String diagnosticSummary(Object contents) {
+        Connection c = connection(contents);
+        String bridge = (NativeDevToolsBridge.isActive() ? "原生已激活" : "降级/未激活") + "(" + NativeDevToolsBridge.status() + ")";
+        if (c == null) return "桥接=" + bridge + "；连接=未建立";
+        int handleCount;
+        synchronized (c.handles) { handleCount = c.handles.size(); }
+        return "桥接=" + bridge + "；目标=" + c.targets.size() + "；句柄=" + handleCount
+                + (c.failure == null ? "" : "；错误=" + c.failure);
+    }
+
+    static String formatJsException(String session, JSONObject details) {
+        String text = details.optString("text", "Uncaught");
+        JSONObject ex = details.optJSONObject("exception");
+        String desc = ex == null ? "" : ex.optString("description");
+        if (!desc.isEmpty()) {
+            int nl = desc.indexOf('\n');
+            if (nl > 0) desc = desc.substring(0, nl);
+            if (desc.length() > 160) desc = desc.substring(0, 160) + "…";
+            text = desc;
+        }
+        String url = details.optString("url");
+        if (!url.isEmpty()) {
+            int slash = url.lastIndexOf('/');
+            if (slash >= 0 && slash + 1 < url.length()) url = url.substring(slash + 1);
+            if (url.length() > 40) url = url.substring(0, 40);
+            text += " @" + url + ":" + (details.optInt("lineNumber") + 1);
+        }
+        return (session != null && !session.isEmpty() ? "[iframe] " : "") + text;
+    }
+
+    void evaluate(Handle handle, String method, JSONArray arguments, boolean stringify, Consumer<Object> callback) {
+        if (closed) { callback.accept(null); return; }
+        ScriptDevTools cdp = handle.client;
+        if (cdp == null || !handle.live()) {
+            handle.failure = "早期脚本连接已断开，请刷新页面";
+            main.post(() -> callback.accept(null));
+            return;
+        }
+        try {
+            JSONArray params = new JSONArray().put(new JSONObject().put("objectId", handle.objectId));
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < arguments.length(); i++) {
+                params.put(new JSONObject().put("value", arguments.get(i))); names.add("a" + i);
+            }
+            String signature = String.join(",", names);
+            String code = "snapshot".equals(method)
+                    ? "runtime.snapshot(" + signature + ")"
+                    : "runtime." + method + "(" + signature + ")";
+            if (stringify) code = "runtime.stringify(" + code + ")";
+            // exchangeWire, readWire, and snapshot verify handle.token internally; only command needs the token guard.
+            String body = "command".equals(method)
+                    ? "return runtime.snapshot(" + JSONObject.quote(handle.token) + ") !== null ? (" + code + ") : null;"
+                    : "return " + code + ";";
+            JSONObject invocation = new JSONObject()
+                    .put("functionDeclaration", "function(runtime" + (signature.isEmpty() ? "" : "," + signature)
+                            + "){" + body + "}")
+                    .put("arguments", params).put("returnByValue", true).put("silent", true);
+            // Unique context identity prevents a renderer swap from reusing numeric context/object IDs.
+            if (!handle.context.uniqueId.isEmpty()) invocation.put("uniqueContextId", handle.context.uniqueId);
+            else invocation.put("objectId", handle.objectId);
+            cdp.commandAsync(handle.context.session, "Runtime.callFunctionOn", invocation, 5000, false)
+                    .whenComplete((response, error) -> {
+                        Object value = null;
+                        if (error != null || response == null) {
+                            if (cdp.isClosed() || !handle.live()) handle.failure = "早期脚本连接已断开，请刷新页面";
+                        } else if (!response.has("exceptionDetails")) {
+                            JSONObject res = response.optJSONObject("result");
+                            value = res == null ? null : res.opt("value");
+                            handle.failure = null;
+                        } else {
+                            handle.failure = "脚本通信出错，请刷新页面";
+                        }
+                        Object result = value == JSONObject.NULL ? null : value;
+                        main.post(() -> callback.accept(result));
+                    });
+        } catch (Exception ignored) {
+            handle.failure = "早期脚本连接已断开，请刷新页面";
+            main.post(() -> callback.accept(null));
+        }
+    }
+
+    private final class Connection {
+        final WeakReference<Object> contents;
+        final int tabId;
+        final String wakeBinding = "__userscript_wake_" + UUID.randomUUID().toString().replace("-", "");
+        final String anchor = UUID.randomUUID().toString();
+        final String pagePrimKey = "__cp_prim_" + UUID.randomUUID().toString().replace("-", "");
+        final String pageStageSecret = UUID.randomUUID().toString().replace("-", "");
+        final String inheritSecret = UUID.randomUUID().toString().replace("-", "");
+        final ScriptFrames frames = new ScriptFrames();
+        final Map<String, Target> targets = new ConcurrentHashMap<>();
+        final Map<ScriptFrames.Context, Set<String>> fallbacks = new ConcurrentHashMap<>();
+        final Map<String, Prepared> onDemand = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, false) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, Prepared> eldest) { return size() > 128; }
+        });
+        final Map<ScriptFrames.Document, Set<String>> onDemandSent = new ConcurrentHashMap<>();
+        // Socket reader never waits for this lock. Registration updates are serialized per tab.
+        final Object registrationLock = new Object();
+        volatile int connectionGeneration;
+        final Map<String, Prepared> prepared = new ConcurrentHashMap<>();
+        final Map<String, Prepared> retiredPrepared = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, Prepared> eldest) { return size() > 64; }
+        });
+        private record PendingAnnouncement(Prepared item, String objectId, String url,
+                ScriptFrames.Context context, double timeOrigin, boolean fallback) {}
+        private final List<PendingAnnouncement> pendingAnnouncements = new ArrayList<>();
+        final List<Handle> handles = new ArrayList<>();
+        volatile ScriptDevTools client;
+        volatile boolean busy, disposed;
+        volatile ScriptNetwork.Cancellation loading;
+        volatile String failure;
+        volatile long revision = -1, appliedConfigRevision = -1, appliedValuesRevision = -1, valuesDirtySince, retryAfter;
+        volatile int disconnectStreak;
+        volatile long startupDeadline;
+        final long createdAt = android.os.SystemClock.uptimeMillis();
+        Connection(Object contents, int tabId) { this.contents = new WeakReference<>(contents); this.tabId = tabId; }
+
+        void refresh() {
+            long next = store.configurationRevision(), configRevision = store.scriptConfigurationRevision();
+            long valuesRevision = store.valuesRevision();
+            if (disposed) return;
+            boolean scriptsNeeded = demand().scripts;
+            if (!scriptsNeeded) {
+                ScriptNetwork.Cancellation cancellation = loading;
+                if (cancellation != null) cancellation.abort();
+            }
+            if (busy) return;
+            if (!scriptsNeeded) {
+                if (client == null) {
+                    revision = next; appliedConfigRevision = configRevision; appliedValuesRevision = valuesRevision;
+                    valuesDirtySince = 0; disconnectStreak = 0; failure = null; retryAfter = 0; return;
+                }
+                busy = true;
+                preparation.execute(() -> {
+                    synchronized (registrationLock) {
+                        try {
+                            disconnectIdle();
+                            revision = next; appliedConfigRevision = configRevision; appliedValuesRevision = valuesRevision;
+                            valuesDirtySince = 0; disconnectStreak = 0; failure = null; retryAfter = 0;
+                        }
+                        finally { busy = false; }
+                    }
+                });
+                return;
+            }
+            boolean connected = client != null && !client.isClosed();
+            if (connected && revision == next) { valuesDirtySince = 0; return; }
+            long nowMs = System.currentTimeMillis();
+            if (nowMs < retryAfter) return;
+            boolean configChanged = !connected || appliedConfigRevision != configRevision;
+            boolean valuesChanged = !connected || appliedValuesRevision != valuesRevision;
+            if (connected && !configChanged && valuesChanged) {
+                if (valuesDirtySince == 0) valuesDirtySince = nowMs;
+                if (shouldDeferValuesRefresh(false, true, nowMs - valuesDirtySince)) return;
+            }
+            busy = true;
+            preparation.execute(() -> {
+                String lastFailure = null;
+                try {
+                    // Phase 1 (short lock): establish/verify CDP connection and initialize targets.
+                    Map<String, Prepared> existingById = new HashMap<>();
+                    synchronized (registrationLock) {
+                        // The switch can change while this task waits for preparation capacity.
+                        if (disposed || !needed()) { disconnectIdle(); revision = next; return; }
+                        if (client == null || client.isClosed()) {
+                            targets.clear(); frames.clear(); fallbacks.clear(); onDemand.clear(); onDemandSent.clear();
+                            prepared.clear(); retiredPrepared.clear();
+                            synchronized (pendingAnnouncements) { pendingAnnouncements.clear(); }
+                            synchronized (handles) { handles.clear(); }
+                            int generation = ++connectionGeneration;
+                            client = new ScriptDevTools(tabId, message -> {
+                                if (!disposed && connectionGeneration == generation) event(message);
+                            }, reason -> main.post(() -> {
+                                if (!disposed && connectionGeneration == generation) {
+                                    failure = "早期脚本连接已断开，请刷新页面";
+                                    revision = -1; appliedConfigRevision = -1;
+                                }
+                            }));
+                            Target root = new Target("", ""); targets.put("", root);
+                            initialize(root);
+                            main.post(() -> {
+                                Object owner = contents.get();
+                                if (owner != null && !disposed) engine.onEarlyConnected(owner);
+                            });
+                        }
+                        if (disposed) { client.close(); client = null; return; }
+                        for (Target target : new ArrayList<>(targets.values())) {
+                            try {
+                                if (target.childDiscovery != null && target.childDiscovery.isCompletedExceptionally())
+                                    discoverChildren(target, client);
+                                if (!target.initialized) initialize(target);
+                                if (target.session.isEmpty() && target.failure != null) lastFailure = target.failure;
+                            } catch (Exception error) {
+                                if (!target.session.isEmpty() && CdpErrors.isAlreadyRemoved(error)) {
+                                    evictTarget(target);
+                                } else if (target.session.isEmpty()) {
+                                    lastFailure = "早期脚本初始化失败：" + CdpErrors.message(error);
+                                } else {
+                                    target.failure = "iframe 状态同步失败：" + CdpErrors.message(error);
+                                }
+                            }
+                        }
+                        for (Prepared old : prepared.values()) existingById.put(old.entry.id, old);
+                    }
+
+                    // Phase 2 (lock-free): read store, fetch @require/@resource, compile regexes & bootstrap source.
+                    // Keeping registrationLock free avoids >1s monitor contention with OOPIF Target.attachedToTarget.
+                    Map<String, ScriptStore.Entry> selected = new LinkedHashMap<>();
+                    if (store.allowed("global")) for (ScriptStore.Entry entry : store.all()) {
+                        if (entry.enabled && entry.script.limitations.isEmpty() && entry.script.needsPreload())
+                            selected.put(entry.id, entry);
+                    }
+                    List<Prepared> toInstall = new ArrayList<>();
+                    Set<String> failedIds = new HashSet<>();
+                    for (ScriptStore.Entry entry : selected.values()) {
+                        if (disposed || configRevision != store.scriptConfigurationRevision()) break;
+                        try {
+                            ScriptExclusions exclusions = store.exclusions(entry.id);
+                            JSONObject policy = new JSONObject()
+                                    .put("excludeMatch", new JSONArray(exclusions.rules))
+                                    .put("disabledSites", new JSONArray(store.disabledSites(entry.id)));
+                            String policyText = policy.toString(), valuesText = store.values(entry.id).toString();
+                            Prepared previous = existingById.get(entry.id);
+                            if (previous != null && previous.entry.sameContent(entry) && previous.entry.updatedAt == entry.updatedAt
+                                    && policyText.equals(previous.policy) && valuesText.equals(previous.values)) continue;
+                            Prepared item = new Prepared(entry);
+                            ScriptNetwork.Cancellation cancellation = new ScriptNetwork.Cancellation(); loading = cancellation;
+                            if (disposed) { cancellation.abort(); break; }
+                            JSONObject config = engine.configuration(entry, cancellation);
+                            if (config.has("error")) throw new IllegalStateException(config.getString("error"));
+                            attachPolicyAndRegex(entry, config, exclusions, policy.getJSONArray("disabledSites"));
+                            item.policy = policyText; item.values = config.getJSONObject("values").toString();
+                            item.source = source(item, config, false, true);
+                            if (entry.script.autoWorld()) item.fallbackSource = source(item, config, true, true);
+                            if (disposed || configRevision != store.scriptConfigurationRevision()) break;
+                            toInstall.add(item);
+                        } catch (Exception error) {
+                            failedIds.add(entry.id);
+                            lastFailure = "早期脚本准备失败：" + error.getMessage();
+                        }
+                    }
+
+                    // Phase 3 (short lock): swap prepared registrations across all live targets (including new OOPIFs).
+                    synchronized (registrationLock) {
+                        if (disposed) return;
+                        if (client == null || client.isClosed()) { revision = -1; appliedConfigRevision = -1; return; }
+                        for (Prepared old : new ArrayList<>(prepared.values())) {
+                            if (!selected.containsKey(old.entry.id) || failedIds.contains(old.entry.id)) {
+                                purgeRetiredByScriptId(old.entry.id);
+                                remove(old);
+                            }
+                        }
+                        Set<Target> flushTargets = new LinkedHashSet<>();
+                        for (Prepared item : toInstall) {
+                            if (disposed || configRevision != store.scriptConfigurationRevision()) break;
+                            try {
+                                for (Prepared old : new ArrayList<>(prepared.values())) {
+                                    if (old.entry.id.equals(item.entry.id)) {
+                                        if (old.entry.sameContent(item.entry)) retiredPrepared.put(old.announce, old);
+                                        else purgeRetiredByScriptId(old.entry.id);
+                                        remove(old);
+                                    }
+                                }
+                                prepared.put(item.announce, item);
+                                for (Target target : new ArrayList<>(targets.values())) {
+                                    if (register(target, item) && target.initialized
+                                            && (item.realm.equals("page") || item.entry.script.autoWorld())) {
+                                        flushTargets.add(target);
+                                    }
+                                }
+                            } catch (Exception error) { lastFailure = "早期脚本准备失败：" + CdpErrors.message(error); }
+                        }
+                        // Retry targets left partially registered by a protocol failure.
+                        for (Target target : new ArrayList<>(targets.values())) for (Prepared item : prepared.values()) {
+                            try {
+                                if (register(target, item) && target.initialized
+                                        && (item.realm.equals("page") || item.entry.script.autoWorld())) {
+                                    flushTargets.add(target);
+                                }
+                            } catch (Exception error) {
+                                if (target.session.isEmpty()) lastFailure = "框架脚本准备失败：" + CdpErrors.message(error);
+                                else target.failure = "框架脚本准备失败：" + CdpErrors.message(error);
+                            }
+                        }
+                        for (Target target : flushTargets) {
+                            try { refreshPageFlush(target); }
+                            catch (Exception error) {
+                                if (!target.session.isEmpty() && CdpErrors.isAlreadyRemoved(error)) {
+                                    evictTarget(target);
+                                } else if (target.session.isEmpty()) {
+                                    lastFailure = "页面阶段初始化失败：" + CdpErrors.message(error);
+                                } else {
+                                    target.failure = "页面阶段初始化失败：" + CdpErrors.message(error);
+                                }
+                            }
+                        }
+                        if (lastFailure == null) {
+                            revision = next;
+                            appliedConfigRevision = configRevision;
+                            appliedValuesRevision = valuesRevision;
+                            valuesDirtySince = 0;
+                            disconnectStreak = 0;
+                            failure = null;
+                        } else {
+                            revision = -1;
+                            failure = lastFailure;
+                            disconnectStreak++;
+                            long delay = reconnectBackoffMs(false, false, disconnectStreak);
+                            retryAfter = System.currentTimeMillis() + delay;
+                            if (delay < 1000L) main.postDelayed(() -> { if (!closed && !disposed) refresh(); }, delay);
+                        }
+                    }
+                } catch (Exception error) {
+                    synchronized (registrationLock) {
+                        failure = "早期脚本入口不可用：" + CdpErrors.message(error);
+                        revision = -1; appliedConfigRevision = -1;
+                        NativeDevToolsBridge.removeRoot(inheritSecret);
+                        ScriptDevTools old = client; client = null; if (old != null) old.close();
+                        prepared.clear(); retiredPrepared.clear();
+                        disconnectStreak++;
+                        long nowUptime = android.os.SystemClock.uptimeMillis();
+                        boolean starting = nowUptime <= startupDeadline;
+                        boolean warmingUp = (nowUptime - startedAt) < 15_000L || (nowUptime - createdAt) < 8_000L;
+                        long delay = reconnectBackoffMs(starting, warmingUp, disconnectStreak);
+                        retryAfter = System.currentTimeMillis() + delay;
+                        if (delay < 1000L) main.postDelayed(() -> { if (!closed && !disposed) refresh(); }, delay);
+                    }
+                } finally {
+                    synchronized (registrationLock) {
+                        if (!disposed && !needed()) disconnectIdle();
+                        else if (!disposed && client != null && !client.isClosed()) syncNativeRoot();
+                        if (disposed) {
+                            NativeDevToolsBridge.removeRoot(inheritSecret);
+                            ScriptDevTools old = client; client = null; if (old != null) old.close();
+                        }
+                        loading = null; busy = false;
+                        if (!disposed) {
+                            main.post(() -> {
+                                Object owner = contents.get();
+                                if (owner != null && !disposed) engine.onEarlyConnected(owner);
+                            });
+                        }
+                    }
+                }
+            });
+        }
+
+        private void purgeRetiredByScriptId(String scriptId) {
+            synchronized (retiredPrepared) {
+                retiredPrepared.values().removeIf(item -> item.entry.id.equals(scriptId));
+            }
+        }
+
+        private boolean needed() {
+            return demand().scripts;
+        }
+
+        /** Unlike dispose(), this leaves the owner available for a later re-enable. */
+        private void disconnectIdle() {
+            ScriptDevTools old = client;
+            client = null; connectionGeneration++;
+            try {
+                if (old != null && !old.isClosed()) releaseTargets(targets.values(), wakeBinding,
+                        (session, method, arguments) -> old.commandAsync(session, method, new JSONObject(arguments), 1500, false))
+                        .get(2, TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException | TimeoutException ignored) {
+                // Detaching the socket is the final fallback, including newly attached targets.
+            } finally {
+                NativeDevToolsBridge.removeRoot(inheritSecret);
+                if (old != null) old.close();
+                prepared.clear(); retiredPrepared.clear(); targets.clear(); frames.clear(); fallbacks.clear(); onDemand.clear(); onDemandSent.clear();
+                synchronized (pendingAnnouncements) { pendingAnnouncements.clear(); }
+                synchronized (handles) { handles.clear(); }
+                main.post(() -> { Object owner = contents.get(); if (owner != null && !disposed) engine.pruneFrames(owner); });
+            }
+        }
+
+        private String source(Prepared item, JSONObject original, boolean fallback, boolean earlyMode) throws Exception {
+            JSONObject config = original;
+            if (fallback) {
+                boolean missedStart = item.entry.script.runAt.equals("document-start");
+                boolean needsUnsafeWindow = item.entry.script.values("grant").contains("unsafeWindow");
+                if (missedStart || needsUnsafeWindow) {
+                    config = new JSONObject(original.toString());
+                    config.put("environmentError", missedStart
+                            ? "auto 已回退到隔离环境，但已错过 document-start；未执行脚本"
+                            : "页面环境不可用；隔离环境不能提供真实 unsafeWindow");
+                }
+            }
+            String realm = fallback ? "content" : item.realm;
+            String embedded = runtime.replace("__CONFIG__", JSONObject.quote(item.key) + "," + JSONObject.quote(item.token)
+                    + ",[config]," + JSONObject.quote(BuildConfig.VERSION_NAME) + "," + ScriptSource.asciiJson(platform.toString())
+                    + ",{realm:" + JSONObject.quote(realm) + ",private:true,early:" + (!fallback && earlyMode)
+                    + ",waitForDom:true,deferInstall:true,wake:notifyNative}");
+            return ScriptSource.requireAscii(bootstrap.replace("__PAGE_WORLD__", String.valueOf(realm.equals("page")))
+                    .replace("__PAGE_PRIM_KEY__", JSONObject.quote(pagePrimKey))
+                    .replace("__PAGE_STAGE_SECRET__", JSONObject.quote(pageStageSecret))
+                    .replace("__ANNOUNCE__", JSONObject.quote(fallback ? item.fallbackAnnounce : item.announce))
+                    .replace("__WAKE_BINDING__", JSONObject.quote(wakeBinding))
+                    .replace("__URL_PATTERN__", urlPattern).replace("__RUNTIME__", embedded)
+                    .replace("__SCRIPT_CONFIG__", ScriptSource.asciiJson(JSONObject.quote(config.toString()))));
+        }
+
+        private void evictTarget(Target target) {
+            if (target == null || target.session.isEmpty()) return;
+            targets.remove(target.session, target);
+            frames.clearSession(target.session);
+        }
+
+        private String pagePrimSource() {
+            return pagePrimTemplate
+                    .replace("__INHERIT_SECRET__", inheritSecret)
+                    .replace("__PAGE_PRIM_KEY__", JSONObject.quote(pagePrimKey))
+                    .replace("__WAKE_BINDING__", JSONObject.quote(wakeBinding))
+                    .replace("__PAGE_STAGE_SECRET__", JSONObject.quote(pageStageSecret));
+        }
+
+        private String pageFlushSource() {
+            return pageFlushTemplate
+                    .replace("__INHERIT_SECRET__", inheritSecret)
+                    .replace("__PAGE_PRIM_KEY__", JSONObject.quote(pagePrimKey))
+                    .replace("__PAGE_STAGE_SECRET__", JSONObject.quote(pageStageSecret));
+        }
+
+        private String anchorSource() {
+            return "/*cp:" + inheritSecret + "*/console.debug(" + JSONObject.quote(anchor) + ",performance.timeOrigin)";
+        }
+
+        private void syncNativeRoot() {
+            List<NativeDevToolsBridge.ScriptSpec> specs = new ArrayList<>();
+            specs.add(new NativeDevToolsBridge.ScriptSpec("__page_prim__", pagePrimSource(), ""));
+            specs.add(new NativeDevToolsBridge.ScriptSpec("__anchor__", anchorSource(), "ChromeUserscripts-document"));
+            for (Prepared item : prepared.values()) {
+                if (!item.entry.script.runsInSubframes()) continue;
+                String world = item.realm.equals("content") ? "ChromeUserscripts-" + item.entry.id : "";
+                specs.add(new NativeDevToolsBridge.ScriptSpec(item.announce, item.source, world));
+            }
+            specs.add(new NativeDevToolsBridge.ScriptSpec("__page_flush__", pageFlushSource(), ""));
+            NativeDevToolsBridge.updateRoot(inheritSecret, specs);
+        }
+
+        private void refreshPageFlush(Target target) throws Exception {
+            ScriptDevTools cdp = client;
+            if (cdp == null || targets.get(target.session) != target) return;
+            if (target.pageFlushRegistration != null) {
+                try {
+                    cdp.command(target.session, "Page.removeScriptToEvaluateOnNewDocument",
+                            new JSONObject().put("identifier", target.pageFlushRegistration));
+                } catch (Exception ignored) { }
+                target.pageFlushRegistration = null;
+            }
+            target.pageFlushRegistration = cdp.command(target.session, "Page.addScriptToEvaluateOnNewDocument",
+                    new JSONObject().put("source", pageFlushSource()).put("runImmediately", false)).getString("identifier");
+        }
+
+        private void initialize(Target target) throws Exception {
+            target.failure = null;
+            ScriptDevTools cdp = client;
+            boolean closeOnTimeout = target.session.isEmpty();
+            CompletableFuture<Void> autoAttach = CompletableFuture.completedFuture(null);
+            if (target.session.isEmpty()) {
+                autoAttach = cdp.commandAsync("", "Target.setAutoAttach", new JSONObject(IframeAttachPolicy.ENABLE), 10000, false)
+                        .handle((v, error) -> {
+                            if (error != null) target.failure = "跨进程 iframe 自动连接不可用：" + CdpErrors.message(error);
+                            return null;
+                        });
+            }
+            if (target.nativelyInherited) {
+                // Borrowed root renderer_originating_session_state enabled Page on the initial document,
+                // so child_cookie lacks a browser-owned Page.2/ entry until Blink observes a state transition.
+                // Pipeline Page.disable -> Page.enable (does not clear scripts_to_evaluate_on_new_document)
+                // so subsequent RenderDocument subframe navigations restore Page.enabled=true.
+                cdp.commandAsync(target.session, "Page.disable", new JSONObject(), 5000, false);
+            }
+            CompletableFuture<JSONObject> pageEnabled = cdp.commandAsync(target.session, "Page.enable", new JSONObject(), 10000, closeOnTimeout);
+            CompletableFuture<JSONObject> runtimeEnabled = cdp.commandAsync(target.session, "Runtime.enable", new JSONObject(), 10000, closeOnTimeout);
+            CompletableFuture.allOf(autoAttach, pageEnabled, runtimeEnabled).get(11, TimeUnit.SECONDS);
+
+            // Wave 2: wake binding, frame tree, stale inherited removals, pagePrim, WebRTC in parallel.
+            List<CompletableFuture<?>> wave2 = new ArrayList<>();
+            if (target.nativelyInherited) {
+                // Force V8 to flush its full v8.0/ session state (including Runtime.enable) into child_cookie
+                // without calling Runtime.disable (which would invalidate already-announced RemoteObjects).
+                cdp.commandAsync(target.session, "Runtime.removeBinding", new JSONObject().put("name", wakeBinding), 5000, false);
+            }
+            wave2.add(cdp.commandAsync(target.session, "Runtime.addBinding", new JSONObject().put("name", wakeBinding), 5000, false)
+                    .handle((v, error) -> null)); // Optional wake hints; polling still works.
+            for (Map.Entry<String, String> existing : new ArrayList<>(target.registrations.entrySet())) {
+                if (!prepared.containsKey(existing.getKey())) {
+                    String key = existing.getKey();
+                    wave2.add(cdp.commandAsync(target.session, "Page.removeScriptToEvaluateOnNewDocument",
+                                    new JSONObject().put("identifier", existing.getValue()), 5000, false)
+                            .handle((v, error) -> {
+                                target.registrations.remove(key);
+                                return null;
+                            }));
+                }
+            }
+            CompletableFuture<JSONObject> frameTreeFuture = cdp.commandAsync(target.session, "Page.getFrameTree", new JSONObject(), 10000, closeOnTimeout);
+            wave2.add(frameTreeFuture);
+            CompletableFuture<JSONObject> primFuture = null;
+            if (target.pagePrimRegistration == null) {
+                primFuture = cdp.commandAsync(target.session, "Page.addScriptToEvaluateOnNewDocument",
+                        new JSONObject().put("source", pagePrimSource()).put("runImmediately", true), 10000, closeOnTimeout);
+                wave2.add(primFuture);
+            }
+            CompletableFuture.allOf(wave2.toArray(new CompletableFuture<?>[0])).get(11, TimeUnit.SECONDS);
+            if (primFuture != null) target.pagePrimRegistration = primFuture.get().getString("identifier");
+            // Seed ScriptFrames BEFORE registering the runImmediately anchor so its announcement finds the frame.
+            tree(frameTreeFuture.get().getJSONObject("frameTree"), target.session, "");
+
+            // Wave 3: anchor (after frame tree is seeded) + all missing scripts in parallel.
+            CompletableFuture<JSONObject> anchorFuture = null;
+            List<Prepared> missing = new ArrayList<>();
+            List<CompletableFuture<JSONObject>> addFutures = new ArrayList<>();
+            List<CompletableFuture<?>> wave3 = new ArrayList<>();
+            if (target.anchorRegistration == null) {
+                anchorFuture = cdp.commandAsync(target.session, "Page.addScriptToEvaluateOnNewDocument", new JSONObject()
+                        .put("worldName", "ChromeUserscripts-document")
+                        .put("source", anchorSource())
+                        .put("runImmediately", true), 10000, closeOnTimeout);
+                wave3.add(anchorFuture);
+            }
+            for (Prepared item : prepared.values()) {
+                if (!target.session.isEmpty() && !item.entry.script.runsInSubframes()) continue;
+                if (target.registrations.containsKey(item.announce)) continue;
+                JSONObject params = new JSONObject().put("source", item.source).put("runImmediately", false);
+                if (item.realm.equals("content")) params.put("worldName", "ChromeUserscripts-" + item.entry.id);
+                missing.add(item);
+                CompletableFuture<JSONObject> addFuture = cdp.commandAsync(target.session, "Page.addScriptToEvaluateOnNewDocument", params, 10000, closeOnTimeout);
+                addFutures.add(addFuture);
+                wave3.add(addFuture);
+            }
+            if (!wave3.isEmpty()) {
+                try {
+                    CompletableFuture.allOf(wave3.toArray(new CompletableFuture<?>[0])).get(11, TimeUnit.SECONDS);
+                    if (anchorFuture != null) target.anchorRegistration = anchorFuture.get().getString("identifier");
+                    for (int i = 0; i < missing.size(); i++) {
+                        target.registrations.put(missing.get(i).announce, addFutures.get(i).get().getString("identifier"));
+                    }
+                } catch (Exception failure) {
+                    if (anchorFuture != null && anchorFuture.isDone() && !anchorFuture.isCompletedExceptionally()) {
+                        String id = anchorFuture.getNow(new JSONObject()).optString("identifier");
+                        if (!id.isEmpty()) target.anchorRegistration = id;
+                    }
+                    for (int i = 0; i < missing.size(); i++) {
+                        CompletableFuture<JSONObject> f = addFutures.get(i);
+                        if (f.isDone() && !f.isCompletedExceptionally()) {
+                            String id = f.getNow(new JSONObject()).optString("identifier");
+                            if (!id.isEmpty()) target.registrations.put(missing.get(i).announce, id);
+                        }
+                    }
+                    if (targets.get(target.session) != target) return;
+                    if (!target.session.isEmpty() && CdpErrors.isAlreadyRemoved(failure)) {
+                        evictTarget(target);
+                        return;
+                    }
+                    if (target.session.isEmpty()) cdp.close("早期脚本初始化失败：" + CdpErrors.message(failure));
+                    throw failure;
+                }
+            }
+            if (target.pageFlushRegistration == null) {
+                target.pageFlushRegistration = cdp.command(target.session, "Page.addScriptToEvaluateOnNewDocument",
+                        new JSONObject().put("source", pageFlushSource()).put("runImmediately", false)).getString("identifier");
+            }
+            if (target.session.isEmpty()) syncNativeRoot();
+            target.initialized = true;
+        }
+
+        private boolean register(Target target, Prepared item) throws Exception {
+            if (!target.session.isEmpty() && !item.entry.script.runsInSubframes()) return false;
+            if (target.registrations.containsKey(item.announce)) return false;
+            JSONObject params = new JSONObject().put("source", item.source).put("runImmediately", false);
+            if (item.realm.equals("content")) params.put("worldName", "ChromeUserscripts-" + item.entry.id);
+            ScriptDevTools cdp = client;
+            if (cdp == null || targets.get(target.session) != target) return false;
+            try {
+                String id = cdp.command(target.session, "Page.addScriptToEvaluateOnNewDocument", params).getString("identifier");
+                target.registrations.put(item.announce, id);
+                return true;
+            } catch (Exception failure) {
+                if (targets.get(target.session) != target) return false; // Detaching removed this session's registrations.
+                if (!target.session.isEmpty() && CdpErrors.isAlreadyRemoved(failure)) {
+                    evictTarget(target);
+                    return false;
+                }
+                if (target.session.isEmpty()) cdp.close("早期脚本注册失败：" + CdpErrors.message(failure));
+                throw failure;
+            }
+        }
+
+        private void remove(Prepared item) throws Exception {
+            Exception rootFailure = null;
+            for (Target target : new ArrayList<>(targets.values())) {
+                String id = target.registrations.get(item.announce);
+                if (id == null) continue;
+                try {
+                    client.command(target.session, "Page.removeScriptToEvaluateOnNewDocument", new JSONObject().put("identifier", id));
+                    target.registrations.remove(item.announce);
+                } catch (Exception error) {
+                    if (CdpErrors.isAlreadyRemoved(error)) {
+                        target.registrations.remove(item.announce);
+                        evictTarget(target);
+                    } else if (target.session.isEmpty()) {
+                        rootFailure = error;
+                    } else {
+                        target.failure = "iframe 清理失败：" + CdpErrors.message(error);
+                    }
+                }
+            }
+            prepared.remove(item.announce);
+            if (rootFailure != null) throw rootFailure;
+        }
+
+        private void tree(JSONObject tree, String session, String parent) throws Exception {
+            JSONObject frame = tree.getJSONObject("frame");
+            frame(frame, session, parent);
+            JSONArray children = tree.optJSONArray("childFrames");
+            if (children != null) for (int i = 0; i < children.length(); i++) tree(children.getJSONObject(i), session, frame.getString("id"));
+        }
+
+        private void frame(JSONObject frame, String session, String parent) {
+            String parentId = frame.optString("parentId", parent);
+            boolean root = session.isEmpty() && parentId.isEmpty();
+            boolean restored = frames.navigate(session, frame.optString("id"), parentId, frame.optString("loaderId"),
+                    frame.optString("url") + frame.optString("urlFragment"), root);
+            flushPendingAnnouncements();
+            if (restored) {
+                main.post(() -> {
+                    Object owner = contents.get();
+                    if (owner != null && !disposed) engine.onEarlyFrameRestored(owner);
+                });
+            } else if (root) {
+                main.post(() -> {
+                    Object owner = contents.get();
+                    if (owner != null && !disposed) engine.onEarlyConnected(owner);
+                });
+            }
+        }
+
+        private void completeAnnouncement(Prepared item, String objectId, String url,
+                ScriptFrames.Context context, double timeOrigin, boolean fallback) {
+            if (!frames.live(context)) return;
+            if (!store.runnable(item.entry, url) || !UserScript.sameOrigin(url, context.document.url)
+                    || !item.entry.script.runsInSubframes() && context.document != context.document.top) return;
+            if (objectId.isEmpty()) {
+                if (!fallback) fallback(item, context, timeOrigin);
+                return;
+            }
+            Handle handle = new Handle(this, item, objectId, url, context, timeOrigin, fallback);
+            synchronized (handles) {
+                if (handles.size() >= 256) return;
+                for (Handle old : handles) if (old.sameFrame(handle) && old.entry.id.equals(handle.entry.id)) return;
+                handles.add(handle);
+            }
+            main.post(() -> {
+                Object owner = contents.get();
+                if (owner != null && !disposed && handle.live()) handle.attached = engine.attachEarly(owner, handle);
+            });
+        }
+
+        private static boolean awaitingUrl(ScriptFrames.Document doc, String announcedUrl) {
+            return doc.url.isEmpty() || ("about:blank".equals(doc.url) && doc.loader.isEmpty() && !"about:blank".equals(announcedUrl));
+        }
+
+        private void flushPendingAnnouncements() {
+            List<PendingAnnouncement> ready = null;
+            synchronized (pendingAnnouncements) {
+                if (pendingAnnouncements.isEmpty()) return;
+                Iterator<PendingAnnouncement> it = pendingAnnouncements.iterator();
+                while (it.hasNext()) {
+                    PendingAnnouncement pending = it.next();
+                    if (!frames.tracked(pending.context)) {
+                        it.remove();
+                        continue;
+                    }
+                    if (frames.live(pending.context) && !awaitingUrl(pending.context.document, pending.url)) {
+                        it.remove();
+                        if (ready == null) ready = new ArrayList<>();
+                        ready.add(pending);
+                    }
+                }
+            }
+            if (ready != null) {
+                for (PendingAnnouncement pending : ready) {
+                    completeAnnouncement(pending.item, pending.objectId, pending.url,
+                            pending.context, pending.timeOrigin, pending.fallback);
+                }
+            }
+        }
+
+        private void prune() {
+            synchronized (pendingAnnouncements) { pendingAnnouncements.removeIf(p -> !frames.tracked(p.context)); }
+            synchronized (handles) { handles.removeIf(handle -> !handle.live() && !handle.archived()); }
+            fallbacks.keySet().removeIf(context -> !frames.live(context) && !frames.archived(context));
+            ScriptFrames.Document mainDoc = frames.mainDocument();
+            onDemandSent.keySet().removeIf(doc -> doc != mainDoc);
+            main.post(() -> { Object owner = contents.get(); if (owner != null && !disposed) engine.pruneFrames(owner); });
+        }
+
+        private void attachPolicyAndRegex(ScriptStore.Entry entry, JSONObject config,
+                ScriptExclusions exclusions, JSONArray disabledSites) throws Exception {
+            config.put("excludeMatch", new JSONArray(exclusions.rules))
+                    .put("disabledSites", disabledSites);
+            Map<String, int[][]> patterns = entry.script.regexPrograms();
+            patterns.putAll(exclusions.regexPrograms());
+            config.put("regexPrograms", new JSONObject(patterns));
+        }
+
+        boolean injectContentNow(ScriptStore.Entry entry, JSONObject originalConfig, double timeOrigin) {
+            ScriptDevTools cdp = client;
+            ScriptFrames.Document doc = frames.mainDocument();
+            if (disposed || cdp == null || cdp.isClosed() || doc == null) return false;
+            if (!frames.assignTopTimeOrigin(timeOrigin)) return false;
+            if (!onDemandSent.computeIfAbsent(doc, ignored -> ConcurrentHashMap.newKeySet()).add(entry.id)) return true;
+            try {
+                ScriptExclusions exclusions = store.exclusions(entry.id);
+                JSONObject config = new JSONObject(originalConfig.toString());
+                attachPolicyAndRegex(entry, config, exclusions, new JSONArray(store.disabledSites(entry.id)));
+                Prepared item = new Prepared(entry, "content");
+                item.source = source(item, config, false, false);
+                onDemand.put(item.announce, item);
+                transport.execute(() -> {
+                    try {
+                        if (disposed || cdp != client || frames.mainDocument() != doc) return;
+                        int id = cdp.command("", "Page.createIsolatedWorld", new JSONObject()
+                                .put("frameId", doc.id)
+                                .put("worldName", "ChromeUserscripts-" + item.entry.id))
+                                .getInt("executionContextId");
+                        ScriptFrames.Context isolated = frames.context("", id);
+                        if (disposed || cdp != client || isolated == null || isolated.document != doc) {
+                            onDemand.remove(item.announce);
+                            Set<String> sent = onDemandSent.get(doc);
+                            if (sent != null) sent.remove(entry.id);
+                            return;
+                        }
+                        String expression = "if(performance.timeOrigin===" + timeOrigin + "){" + item.source + "}";
+                        JSONObject evaluation = new JSONObject().put("expression", expression);
+                        if (!isolated.uniqueId.isEmpty()) evaluation.put("uniqueContextId", isolated.uniqueId);
+                        else evaluation.put("contextId", id);
+                        cdp.command("", "Runtime.evaluate", evaluation);
+                    } catch (Exception error) {
+                        onDemand.remove(item.announce);
+                        Set<String> sent = onDemandSent.get(doc);
+                        if (sent != null) sent.remove(entry.id);
+                    }
+                });
+                return true;
+            } catch (Exception error) {
+                Set<String> sent = onDemandSent.get(doc);
+                if (sent != null) sent.remove(entry.id);
+                return false;
+            }
+        }
+
+        private void discoverChildren(Target target, ScriptDevTools cdp) {
+            // Child attachment events can arrive before this command is acknowledged.
+            // Let other sessions register while Chrome finishes discovering descendants.
+            target.childDiscovery = cdp.commandAsync(target.session, "Target.setAutoAttach",
+                    new JSONObject(IframeAttachPolicy.ENABLE), 10000, false);
+            target.childDiscovery.whenComplete((response, error) -> main.post(() -> {
+                if (disposed || client != cdp || targets.get(target.session) != target) return;
+                if (error != null) {
+                    if (!target.session.isEmpty() && CdpErrors.isAlreadyRemoved(error)) {
+                        evictTarget(target);
+                        return;
+                    }
+                    String msg = "跨进程 iframe 自动连接不可用：" + CdpErrors.message(error);
+                    target.failure = msg;
+                    if (target.session.isEmpty()) {
+                        failure = msg;
+                        retryAfter = System.currentTimeMillis() + reconnectBackoffMs(false, false, ++disconnectStreak);
+                        revision = -1;
+                    }
+                }
+            }));
+        }
+
+        private void attached(JSONObject params, String parent) throws Exception {
+            String session = params.getString("sessionId");
+            ScriptDevTools cdp = client;
+            if (cdp == null) return; // An idle teardown already owns and closes the previous socket.
+            Target target = new Target(session, parent);
+            target.waitingForDebugger = params.optBoolean("waitingForDebugger");
+            if (target.waitingForDebugger) cdp.commandAsync(session, "Runtime.runIfWaitingForDebugger",
+                    new JSONObject(), 1500, false).whenComplete((v, error) -> {
+                if (error == null) target.waitingForDebugger = false;
+                else if (!CdpErrors.isAlreadyRemoved(error) && targets.get(session) == target) {
+                    cdp.close("iframe 恢复失败：" + CdpErrors.message(error));
+                }
+            });
+            JSONObject targetInfo = params.getJSONObject("targetInfo");
+            if (!needed() || !"iframe".equals(targetInfo.optString("type"))) return;
+            applyInherited(target, NativeDevToolsBridge.takeInherited(session));
+            targets.put(session, target);
+            discoverChildren(target, cdp);
+            preparation.execute(() -> {
+                boolean needsRetry = false;
+                try {
+                    synchronized (registrationLock) {
+                        if (disposed || client != cdp || targets.get(session) != target || !needed()) return;
+                        if (!target.initialized) initialize(target);
+                    }
+                } catch (Exception error) {
+                    if (client == cdp && targets.get(session) == target) {
+                        if (CdpErrors.isAlreadyRemoved(error)) {
+                            evictTarget(target);
+                        } else {
+                            target.failure = "iframe 预注册失败：" + CdpErrors.message(error);
+                            needsRetry = true;
+                        }
+                    }
+                }
+                if (needsRetry) revision = -1;
+            });
+        }
+
+        private void detached(String session) {
+            Set<String> removed = new HashSet<>(); removed.add(session);
+            boolean changed;
+            do {
+                changed = false;
+                for (Target target : targets.values()) if (removed.contains(target.parent) && removed.add(target.session)) changed = true;
+            } while (changed);
+            for (String id : removed) { targets.remove(id); frames.clearSession(id); }
+            ScriptDevTools cdp = client;
+            if (cdp != null) cdp.sessionsDetached(removed);
+            prune();
+        }
+
+        private void fallback(Prepared item, ScriptFrames.Context context, double timeOrigin) {
+            if (!item.entry.script.autoWorld() || !frames.live(context)) return;
+            if (!fallbacks.computeIfAbsent(context, ignored -> ConcurrentHashMap.newKeySet()).add(item.announce)) return;
+            ScriptDevTools cdp = client;
+            transport.execute(() -> {
+                try {
+                    if (cdp != client || !frames.live(context)) return;
+                    int id = cdp.command(context.session, "Page.createIsolatedWorld", new JSONObject()
+                            .put("frameId", context.document.id).put("worldName", "ChromeUserscripts-auto-" + item.entry.id))
+                            .getInt("executionContextId");
+                    ScriptFrames.Context isolated = frames.context(context.session, id);
+                    if (!frames.live(context) || isolated == null || isolated.document != context.document) return;
+                    // Check the original document before evaluating any source. Context IDs may be reused.
+                    String expression = "if(performance.timeOrigin===" + timeOrigin + "){" + item.fallbackSource + "}";
+                    JSONObject evaluation = new JSONObject().put("expression", expression);
+                    if (!isolated.uniqueId.isEmpty()) evaluation.put("uniqueContextId", isolated.uniqueId);
+                    else evaluation.put("contextId", id);
+                    cdp.command(context.session, "Runtime.evaluate", evaluation);
+                } catch (Exception error) {
+                    if (context.session.isEmpty() && frames.live(context) && !CdpErrors.isAlreadyRemoved(error)) {
+                        failure = "auto 隔离环境建立失败，请刷新页面";
+                    }
+                }
+            });
+        }
+
+        void event(JSONObject message) {
+            if (disposed) return;
+            try {
+                String method = message.optString("method"), session = message.optString("sessionId");
+                JSONObject params = message.optJSONObject("params");
+                if (params == null) return;
+                if (method.equals("Target.attachedToTarget")) { attached(params, session); return; }
+                if (method.equals("Target.detachedFromTarget")) { detached(params.getString("sessionId")); return; }
+                if (method.equals("Inspector.detached") && !session.isEmpty()) { detached(session); return; }
+                if (method.equals("Page.frameAttached")) {
+                    frames.attached(session, params.getString("frameId"), params.getString("parentFrameId"));
+                    flushPendingAnnouncements();
+                    return;
+                }
+                if (method.equals("Page.frameNavigated")) { frame(params.getJSONObject("frame"), session, ""); prune(); return; }
+                if (method.equals("Page.navigatedWithinDocument")) { frames.withinDocument(params.getString("frameId"), params.getString("url")); return; }
+                if (method.equals("Page.frameDetached")) {
+                    frames.detached(session, params.getString("frameId"), !"swap".equals(params.optString("reason")));
+                    flushPendingAnnouncements();
+                    prune();
+                    return;
+                }
+                if (method.equals("Runtime.executionContextCreated")) {
+                    JSONObject context = params.getJSONObject("context"), aux = context.optJSONObject("auxData");
+                    if (aux != null) frames.created(session, context.getInt("id"), aux.optString("frameId"), context.optString("uniqueId"));
+                    return;
+                }
+                if (method.equals("Runtime.executionContextsCleared")) { frames.clearSession(session); prune(); return; }
+                if (method.equals("Runtime.executionContextDestroyed")) {
+                    frames.destroyed(session, params.optInt("executionContextId", -1), params.optString("executionContextUniqueId"));
+                    prune();
+                    return;
+                }
+                if (method.equals("Runtime.exceptionThrown")) {
+                    Consumer<String> diag = diagnosticListener;
+                    if (diag != null) {
+                        JSONObject details = params.optJSONObject("exceptionDetails");
+                        if (details != null) diag.accept(formatJsException(session, details));
+                    }
+                    return;
+                }
+                int contextId = params.optInt("executionContextId", -1);
+                if (method.equals("Runtime.bindingCalled")) {
+                    ScriptFrames.Context context = frames.context(session, contextId);
+                    if (!frames.live(context)) return;
+                    if (!wakeBinding.equals(params.optString("name"))) return;
+                    String payload = params.optString("payload");
+                    if (payload.length() > 64) return;
+                    synchronized (handles) {
+                        for (Handle handle : handles) if (handle.context == context && handle.announce.equals(payload)
+                                && handle.live() && !handle.wakeQueued) {
+                            handle.wakeQueued = true;
+                            main.postDelayed(() -> {
+                                synchronized (handles) { handle.wakeQueued = false; }
+                                Object owner = contents.get();
+                                if (owner != null && !disposed && handle.live()) engine.wakeEarly(owner, handle);
+                            }, 4);
+                        }
+                    }
+                } else if (method.equals("Runtime.consoleAPICalled") && params.optString("type").equals("debug")) {
+                    ScriptFrames.Context context = frames.observedContext(session, contextId);
+                    if (!frames.tracked(context)) return;
+                    JSONArray args = params.getJSONArray("args");
+                    String announcement = args.length() == 0 ? "" : args.getJSONObject(0).optString("value");
+                    if (args.length() == 2 && anchor.equals(announcement)) {
+                        double value = args.getJSONObject(1).getDouble("value");
+                        if (!Double.isFinite(value)) return;
+                        context.document.timeOrigin = value;
+                        if (frames.live(context)) main.post(() -> {
+                            Object owner = contents.get();
+                            if (owner != null && !disposed) attach(owner);
+                        });
+                        return;
+                    }
+                    if (args.length() != 4) return;
+                    AnnouncementMatch matched = findAnnouncement(announcement);
+                    if (matched == null) return;
+                    Prepared item = matched.item;
+                    boolean fallback = matched.fallback;
+                    String objectId = args.getJSONObject(2).optString("objectId"), url = args.getJSONObject(1).optString("value");
+                    if (!store.runnable(item.entry, url)
+                            || !item.entry.script.runsInSubframes() && context.document != context.document.top) return;
+                    double timeOrigin = args.getJSONObject(3).getDouble("value");
+                    if (!Double.isFinite(timeOrigin)) return;
+                    if (objectId.isEmpty() && !args.getJSONObject(2).optString("subtype").equals("null")) return;
+                    if (!frames.live(context) || awaitingUrl(context.document, url)) {
+                        synchronized (pendingAnnouncements) {
+                            if (pendingAnnouncements.size() < 256) {
+                                pendingAnnouncements.add(new PendingAnnouncement(item, objectId, url, context, timeOrigin, fallback));
+                            }
+                        }
+                        return;
+                    }
+                    completeAnnouncement(item, objectId, url, context, timeOrigin, fallback);
+                }
+            } catch (Exception ignored) { }
+        }
+
+        private record AnnouncementMatch(Prepared item, boolean fallback) {}
+
+        private AnnouncementMatch findAnnouncement(String announcement) {
+            Prepared item = prepared.get(announcement);
+            if (item == null) item = onDemand.get(announcement);
+            if (item == null) item = retiredPrepared.get(announcement);
+            if (item != null) return new AnnouncementMatch(item, false);
+            for (Prepared candidate : prepared.values()) {
+                if (candidate.fallbackAnnounce.equals(announcement)) return new AnnouncementMatch(candidate, true);
+            }
+            synchronized (retiredPrepared) {
+                for (Prepared candidate : retiredPrepared.values()) {
+                    if (candidate.fallbackAnnounce.equals(announcement)) return new AnnouncementMatch(candidate, true);
+                }
+            }
+            return null;
+        }
+
+        void dispose() {
+            disposed = true; connectionGeneration++;
+            NativeDevToolsBridge.removeRoot(inheritSecret);
+            ScriptNetwork.Cancellation cancellation = loading; if (cancellation != null) cancellation.abort();
+            ScriptDevTools old = client; client = null; if (old != null) old.close();
+            synchronized (pendingAnnouncements) { pendingAnnouncements.clear(); }
+            synchronized (handles) { handles.clear(); }
+            prepared.clear(); retiredPrepared.clear(); frames.clear(); targets.clear(); fallbacks.clear(); onDemand.clear(); onDemandSent.clear();
+        }
+    }
+}

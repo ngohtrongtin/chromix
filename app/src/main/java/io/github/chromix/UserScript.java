@@ -1,0 +1,315 @@
+package io.github.chromix;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Pure metadata and URL policy; never defaults to running on every website. */
+public final class UserScript {
+    public static final int MAX_BYTES = 16 * 1024 * 1024;
+    private static final Pattern META = Pattern.compile("^\\s*//\\s*@([\\w-]+)(?:\\s+(.*))?$");
+    private static final Pattern MATCH = Pattern.compile("^(\\*|https?)://([^/]+)(/.*)$");
+    public static final Set<String> GRANTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList("none", "unsafeWindow", "GM_info", "GM.info",
+            "GM_addStyle", "GM.addStyle", "GM_registerMenuCommand", "GM.registerMenuCommand",
+            "GM_unregisterMenuCommand", "GM.unregisterMenuCommand",
+            "GM_getValue", "GM.getValue", "GM_setValue", "GM.setValue", "GM_deleteValue", "GM.deleteValue",
+            "GM_listValues", "GM.listValues", "GM_getValues", "GM.getValues", "GM_setValues", "GM.setValues",
+            "GM_deleteValues", "GM.deleteValues", "GM_addValueChangeListener", "GM.addValueChangeListener",
+            "GM_removeValueChangeListener", "GM.removeValueChangeListener",
+            "GM_xmlhttpRequest", "GM.xmlHttpRequest", "GM.xmlhttpRequest", "GM_getResourceText", "GM.getResourceText",
+            "GM_getResourceURL", "GM.getResourceUrl", "GM.getResourceURL", "GM_getResourceUrl",
+            "GM_addElement", "GM.addElement", "GM_log", "GM.log",
+            "GM_setClipboard", "GM.setClipboard", "GM_openInTab", "GM.openInTab",
+            "GM_getTab", "GM.getTab", "GM_saveTab", "GM.saveTab", "GM_getTabs", "GM.getTabs",
+            "GM_mcp", "GM.mcp", "GM_cookie", "GM.cookie", "GM_download", "GM.download", "GM_notification", "GM.notification",
+            "window.onurlchange", "window.close", "window.focus")));
+    public final String source;
+    public final String name;
+    public final String namespace;
+    public final String version;
+    public final String description;
+    public final String runAt;
+    public final Map<String, List<String>> metadata;
+    public final List<String> limitations;
+    private final List<ScriptUrlPattern> includes = new ArrayList<>(), excludes = new ArrayList<>();
+    private final boolean validPatterns;
+    private final Map<String, int[][]> regexPrograms = new LinkedHashMap<>();
+
+    private UserScript(String source, Map<String, List<String>> metadata) {
+        this.source = source;
+        this.metadata = Collections.unmodifiableMap(metadata);
+        name = one("name", "");
+        namespace = one("namespace", "");
+        version = one("version", "");
+        description = one("description", "");
+        runAt = one("run-at", "document-idle");
+        if (name.trim().isEmpty()) throw new IllegalArgumentException("缺少 @name");
+        if (name.length() > 200 || namespace.length() > 500) {
+            throw new IllegalArgumentException("脚本名称或命名空间过长");
+        }
+        if (values("match").isEmpty() && values("include").isEmpty()) {
+            throw new IllegalArgumentException("必须声明 @match 或 @include，避免意外作用于所有网站");
+        }
+        for (String key : Arrays.asList("match", "exclude-match")) {
+            for (String value : values(key)) validateMatch(value);
+        }
+        List<String> unsupported = new ArrayList<>();
+        if (!Arrays.asList("document-start", "document-body", "document-end", "document-idle").contains(runAt)) unsupported.add("@run-at " + runAt);
+        for (String key : Arrays.asList("unwrap")) {
+            if (metadata.containsKey(key)) unsupported.add("@" + key);
+        }
+        // VM skips unknown grants while constructing the API. Preserve metadata;
+        // only known implementations are exposed and native operations still check grants.
+        if (values("grant").contains("none") && values("grant").size() > 1) {
+            unsupported.add("@grant none 不能与其他权限混用");
+        }
+        if (metadata.containsKey("inject-into") && !Arrays.asList("content", "page", "auto").contains(one("inject-into", ""))) {
+            unsupported.add("@inject-into " + one("inject-into", ""));
+        }
+        boolean valid = true;
+        for (String key : Arrays.asList("include", "exclude")) {
+            for (String rule : values(key)) {
+                try {
+                    ScriptUrlPattern compiled = new ScriptUrlPattern(rule);
+                    (key.equals("include") ? includes : excludes).add(compiled);
+                    if (compiled.program() != null) regexPrograms.put(rule, compiled.program());
+                }
+                catch (IllegalArgumentException | StackOverflowError failure) {
+                    valid = false; unsupported.add("@" + key + "：" + (failure.getMessage() == null ? "规则过于复杂" : failure.getMessage()));
+                }
+            }
+        }
+        validPatterns = valid;
+        limitations = Collections.unmodifiableList(unsupported);
+    }
+
+    public boolean pageWorld() {
+        String target = one("inject-into", "");
+        if (target.equals("content")) return false;
+        return target.equals("page") || values("grant").contains("unsafeWindow");
+    }
+
+    public boolean autoWorld() { return one("inject-into", "").equals("auto"); }
+
+    public boolean topLevelAwait() { return metadata.containsKey("top-level-await"); }
+
+    public boolean earlyRuntime() {
+        return runAt.equals("document-start") || runAt.equals("document-body") || pageWorld() || autoWorld();
+    }
+
+    boolean runsInSubframes() {
+        return !metadata.containsKey("noframes");
+    }
+
+    boolean needsPreload() {
+        // Every active script runs inside its own dedicated isolated world (or page realm).
+        return true;
+    }
+
+    public static UserScript parse(String source) {
+        Map<String, List<String>> metadata = metadata(source);
+        return new UserScript(source.replaceFirst("^\\uFEFF", ""), metadata);
+    }
+
+    static Map<String, List<String>> metadata(String source) {
+        if (source == null || source.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
+            throw new IllegalArgumentException("脚本大小不能超过 16 MiB");
+        }
+        String normalized = source.replaceFirst("^\\uFEFF", "");
+        Map<String, List<String>> metadata = new LinkedHashMap<>();
+        boolean started = false;
+        boolean ended = false;
+        boolean inBlockComment = false;
+        // Stop at the metadata terminator without splitting a multi-megabyte script body.
+        for (int offset = 0; offset < normalized.length();) {
+            int end = normalized.indexOf('\n', offset);
+            if (end < 0) end = normalized.length();
+            String line = normalized.substring(offset, end);
+            if (line.endsWith("\r")) line = line.substring(0, line.length() - 1);
+            offset = end + 1;
+            if (!started) {
+                String trimmed = line.trim();
+                if (inBlockComment) {
+                    int close = trimmed.indexOf("*/");
+                    if (close < 0) continue;
+                    inBlockComment = false;
+                    trimmed = trimmed.substring(close + 2).trim();
+                }
+                while (trimmed.startsWith("/*")) {
+                    int close = trimmed.indexOf("*/", 2);
+                    if (close < 0) { inBlockComment = true; trimmed = ""; break; }
+                    trimmed = trimmed.substring(close + 2).trim();
+                }
+                if (inBlockComment || trimmed.isEmpty()) continue;
+                if (trimmed.equals("// ==UserScript==")) started = true;
+                else if (trimmed.startsWith("//")) continue;
+                else throw new IllegalArgumentException("脚本开头必须是 // ==UserScript==");
+                continue;
+            }
+            if (line.trim().equals("// ==/UserScript==")) { ended = true; break; }
+            if (!line.trim().isEmpty() && !line.trim().startsWith("//")) {
+                throw new IllegalArgumentException("元数据块中只能包含注释");
+            }
+            Matcher match = META.matcher(line);
+            if (match.matches()) {
+                String value = match.group(2) == null ? "" : match.group(2).trim();
+                metadata.computeIfAbsent(match.group(1), ignored -> new ArrayList<>()).add(value);
+            }
+        }
+        if (!ended) throw new IllegalArgumentException("缺少完整的 UserScript 元数据块");
+        metadata.replaceAll((key, value) -> Collections.unmodifiableList(value));
+        return metadata;
+    }
+
+    public List<String> values(String key) { return metadata.getOrDefault(key, Collections.emptyList()); }
+    Map<String, int[][]> regexPrograms() { return new LinkedHashMap<>(regexPrograms); }
+
+    public Map<String, Object> info() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        for (String key : Arrays.asList("name", "namespace", "version", "description", "author", "copyright", "icon",
+                "homepageURL", "supportURL", "updateURL", "downloadURL", "license", "inject-into")) {
+            result.put(key, one(key, ""));
+        }
+        result.put("homepage", one("homepageURL", one("homepage", one("website", ""))));
+        result.put("runAt", runAt); result.put("run-at", runAt);
+        result.put("injectInto", one("inject-into", ""));
+        result.put("noframes", !runsInSubframes());
+        result.put("topLevelAwait", topLevelAwait());
+        result.put("matches", values("match")); result.put("includes", values("include"));
+        result.put("excludes", values("exclude")); result.put("excludeMatches", values("exclude-match"));
+        result.put("excludeMatch", values("exclude-match"));
+        result.put("grant", values("grant")); result.put("grants", values("grant"));
+        for (String key : Arrays.asList("match", "include", "exclude", "exclude-match", "require", "connect", "tag")) {
+            result.put(key, values(key));
+        }
+        List<Map<String, String>> resources = new ArrayList<>();
+        for (String declaration : values("resource")) {
+            String[] parts = declaration.split("\\s+", 2);
+            if (parts.length == 2) resources.add(Map.of("name", parts[0], "url", parts[1]));
+        }
+        result.put("resources", resources);
+        return result;
+    }
+
+    static boolean sameOrigin(String first, String second) {
+        URI a = webUri(first), b = webUri(second);
+        if (a == null || b == null) return false;
+        int aPort = a.getPort() == -1 ? (a.getScheme().equalsIgnoreCase("https") ? 443 : 80) : a.getPort();
+        int bPort = b.getPort() == -1 ? (b.getScheme().equalsIgnoreCase("https") ? 443 : 80) : b.getPort();
+        return a.getScheme().equalsIgnoreCase(b.getScheme()) && a.getHost().equalsIgnoreCase(b.getHost()) && aPort == bPort;
+    }
+    private String one(String key, String fallback) {
+        List<String> list = values(key);
+        return list.isEmpty() ? fallback : list.get(0);
+    }
+
+    public boolean matches(String url) {
+        URI uri = webUri(url);
+        if (uri == null || !validPatterns) return false;
+        try {
+            boolean included = values("match").stream().anyMatch(rule -> matchRule(rule, uri))
+                    || includes.stream().anyMatch(rule -> rule.matches(url));
+            return included && values("exclude-match").stream().noneMatch(rule -> matchRule(rule, uri))
+                    && excludes.stream().noneMatch(rule -> rule.matches(url));
+        } catch (StackOverflowError excessive) { return false; }
+    }
+
+    public static URI webUri(String url) {
+        try {
+            URI uri = URI.create(url);
+            String scheme = uri.getScheme();
+            if (!("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    || uri.getHost() == null || uri.getRawUserInfo() != null) return null;
+            return uri;
+        } catch (IllegalArgumentException | NullPointerException ignored) { return null; }
+    }
+
+    public static String site(String url) {
+        URI uri = webUri(url);
+        return uri == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+    }
+
+    private static void validateMatch(String rule) {
+        if (rule.equals("<all_urls>")) return;
+        if (rule.length() > 4096) throw new IllegalArgumentException("@match 规则过长: " + rule.length());
+        Matcher m = MATCH.matcher(rule);
+        if (!m.matches()) throw new IllegalArgumentException("无效的 @match: " + rule);
+        String host = m.group(2);
+        if (host.equals("*")) return;
+        String base = host.startsWith("*.") ? host.substring(2) : host;
+        if (base.endsWith(".*")) base = base.substring(0, base.length() - 2);
+        else if (base.endsWith("*")) base = base.substring(0, base.length() - 1);
+        if (base.isEmpty() || base.contains("*")
+                || webUri("https://" + base + "/") == null || base.contains(":")
+                || base.contains("?") || base.contains("#")) {
+            throw new IllegalArgumentException("@match 主机不支持端口或此通配方式: " + host);
+        }
+    }
+
+    private static boolean matchHost(String expected, String host) {
+        if (expected.equals("*")) return true;
+        boolean anySub = expected.startsWith("*.");
+        String base = anySub ? expected.substring(2) : expected;
+        boolean anyTld = base.endsWith(".*");
+        boolean anySuffix = !anyTld && base.endsWith("*");
+        if (anyTld) base = base.substring(0, base.length() - 2);
+        else if (anySuffix) base = base.substring(0, base.length() - 1);
+        if (base.isEmpty()) return false;
+        if (matchesHostTail(host, base, anyTld, anySuffix)) return true;
+        if (!anySub) return false;
+        int dot = host.indexOf('.');
+        while (dot >= 0) {
+            if (matchesHostTail(host.substring(dot + 1), base, anyTld, anySuffix)) return true;
+            dot = host.indexOf('.', dot + 1);
+        }
+        return false;
+    }
+
+    private static boolean matchesHostTail(String candidate, String base, boolean anyTld, boolean anySuffix) {
+        if (anyTld) return candidate.length() > base.length() + 1
+                && candidate.startsWith(base) && candidate.charAt(base.length()) == '.';
+        if (anySuffix) return candidate.startsWith(base);
+        return candidate.equals(base);
+    }
+
+    private static boolean matchRule(String rule, URI uri) {
+        if (rule.equals("<all_urls>")) return true;
+        Matcher m = MATCH.matcher(rule);
+        if (!m.matches()) return false;
+        if (!m.group(1).equals("*") && !m.group(1).equalsIgnoreCase(uri.getScheme())) return false;
+        String host = uri.getHost().toLowerCase(Locale.ROOT);
+        String expected = m.group(2).toLowerCase(Locale.ROOT);
+        boolean hostMatches = matchHost(expected, host);
+        String path = uri.getRawPath();
+        if (path == null || path.isEmpty()) path = "/";
+        if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
+        return hostMatches && glob(m.group(3), path);
+    }
+
+    private static boolean glob(String pattern, String value) {
+        return matchGlob(pattern, value);
+    }
+
+    static boolean matchGlob(String pattern, String value) {
+        String[] parts = pattern.split("\\*", -1);
+        int offset = 0;
+        if (parts.length > 1 && !value.endsWith(parts[parts.length - 1])) return false;
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i];
+            int found = value.indexOf(part, offset);
+            if (found < 0 || (i == 0 && found != 0)) return false;
+            offset = found + part.length();
+        }
+        return parts.length > 1 || offset == value.length();
+    }
+}

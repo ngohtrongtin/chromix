@@ -1,0 +1,413 @@
+// Android adapter for the vendored GM API cores. No browser-extension API is assumed.
+// SQLite encoding, queue confirmation and Chrome lifecycle live here.
+(S, createValues, requests) => {
+  'use strict';
+  const { Object, Array, Map, Set, JSON, Promise, String, Number, Boolean, Error, TypeError,
+    URL, Uint8Array, Blob, FormData, Response, TextEncoder, DOMParser, console, location, atob, btoa } = S;
+  const own = S.own;
+  const describeError = error => S.slice(String(error && error.message || error), 0, 240);
+  const encode = value => typeof value === 'number' && !Number.isFinite(value)
+    ? 'n' + String(value) : JSON.stringify({ __proto__: null, value });
+  const decode = value => value === 'nNaN' || value === 'nInfinity' || value === 'n-Infinity'
+    ? Number(S.slice(value, 1)) : JSON.parse(value).value;
+
+  function storage(initial, backend) {
+    const core = createValues(initial || { __proto__: null }, decode, backend.callbackError);
+    const { values } = core;
+    const dirty = new Map();
+    const syncPartial = next => {
+      const update = Object.create(null);
+      for (const [name, value] of S.iterate(Object.entries(next))) if (!dirty.has(name)) update[name] = value;
+      core.applyPartialUpdate(update);
+    };
+    const sync = next => {
+      const update = Object.create(null);
+      for (const name of S.iterate(new Set(S.array([...S.iterate(Object.keys(values)), ...S.iterate(Object.keys(next))])))) {
+        if (!dirty.has(name)) update[name] = own(next, name) ? next[name] : null;
+      }
+      core.applyPartialUpdate(update);
+    };
+    const change = (set, remove, modern) => {
+      const next = new Map(Object.entries(values)), encoded = Object.create(null), originals = Object.create(null);
+      for (const [name, value] of S.iterate(Object.entries(set))) {
+        const raw = encode(value); originals[name] = value;
+        if (raw !== values[name] || dirty.has(name)) { encoded[name] = raw; next.set(name, raw); }
+      }
+      remove = S.filter(Array.from(remove, String), name => own(values, name) || dirty.has(name));
+      for (const name of S.iterate(remove)) next.delete(name);
+      const names = S.array([...S.iterate(new Set(S.array([...S.iterate(Object.keys(encoded)), ...S.iterate(remove)])))]);
+      if (!names.length) return modern ? Promise.resolve() : undefined;
+      let resolve, reject;
+      const promise = modern ? new Promise((yes, no) => { resolve = yes; reject = no; }) : null;
+      backend.request('values', { __proto__: null, set: encoded, remove }, reply => {
+        for (const name of S.iterate(names)) {
+          const count = dirty.get(name) - 1;
+          if (count) dirty.set(name, count); else dirty.delete(name);
+        }
+        if (reply.values) sync(reply.values);
+        if (reply.valuePatch) syncPartial(reply.valuePatch);
+        if (reply.error) { if (reject) reject(new Error(reply.error)); else backend.fail(reply.error); }
+        else if (resolve) resolve();
+      });
+      const update = Object.create(null);
+      for (const name of S.iterate(names)) {
+        dirty.set(name, (dirty.get(name) || 0) + 1);
+        update[name] = next.has(name) ? next.get(name) : null;
+      }
+      core.applyPartialUpdate(update, false, originals);
+      return promise || undefined;
+    };
+    return { __proto__: null, values, sync, syncPartial, change,
+      get(name, fallback) { name = String(name); return own(values, name) ? decode(values[name]) : fallback; },
+      addValueChangeListener: core.addValueChangeListener,
+      removeValueChangeListener: core.removeValueChangeListener,
+    };
+  }
+
+  // VM snapshots options/callbacks when the API is called, before asynchronous work.
+  const requestOptions = details => {
+    if (!details || typeof details !== 'object') throw new TypeError('Request details required');
+    const copy = Object.assign(Object.create(null), details);
+    if (copy.upload && typeof copy.upload === 'object') copy.upload = Object.assign(Object.create(null), copy.upload);
+    return copy;
+  };
+  const requestInitError = requests.onRequestInitError;
+  const prepareRequest = details => {
+    if (details.synchronous) throw new Error('Only asynchronous requests are supported');
+    if (!('url' in details)) throw new TypeError('Request URL required');
+    for (const field of S.iterate(S.array(['cookie', 'fetch']))) {
+      if (details[field] != null) throw new Error('Unsupported request option: ' + field);
+    }
+    const redirect = details.redirect == null ? 'follow' : String(details.redirect);
+    if (!S.includes(S.array(['follow', 'error', 'manual']), redirect)) {
+      throw new Error('Unsupported redirect option: ' + redirect);
+    }
+    // Empty/default and explicit text differ for VM's responseXML getter.
+    let type = details.responseType || '';
+    if (!S.includes(S.array(['', 'text', 'json', 'arraybuffer', 'blob', 'document', 'stream']), type)) {
+      console.warn('Unknown responseType "' + String(type) + '"; using the default text response');
+      type = '';
+    }
+    if (type === 'stream' && !S.createStream) throw new Error('ReadableStream is not supported');
+    const headers = Object.create(null);
+    for (const [key, value] of S.iterate(Object.entries(details.headers || { __proto__: null }))) headers[key] = String(value);
+    const url = new URL(String(details.url), location.href);
+    const addDefaultHeader = (name, value) => {
+      if (value != null && !Object.keys(headers).some(key => S.toLowerCase(key) === S.toLowerCase(name))) headers[name] = value;
+    };
+    const identity = S.browserIdentity();
+    if (identity.userAgent) addDefaultHeader('User-Agent', String(identity.userAgent));
+    if (url.protocol === 'https:' || S.includes(S.array(['localhost', '127.0.0.1', '[::1]']), url.hostname)) {
+      const quoteHint = value => '"' + S.replace(String(value), S.regex(/[\\"]/g), char => '\\' + char) + '"';
+      if (Array.isArray(identity.brands)) addDefaultHeader('Sec-CH-UA', S.map(identity.brands,
+        item => quoteHint(item.brand) + ';v=' + quoteHint(item.version)).join(', '));
+      if (identity.mobile != null) addDefaultHeader('Sec-CH-UA-Mobile', identity.mobile ? '?1' : '?0');
+      if (identity.platform != null) addDefaultHeader('Sec-CH-UA-Platform', quoteHint(identity.platform));
+    }
+    let method = String(details.method || 'GET');
+    const upperMethod = S.toUpperCase(method);
+    if (!S.regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/).test(method)
+        || S.includes(S.array(['CONNECT', 'TRACE', 'TRACK']), upperMethod)) throw new Error('Invalid request method');
+    if (S.includes(S.array(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT']), upperMethod)) method = upperMethod;
+    const anonymous = details.anonymous == null ? details.withCredentials === false : Boolean(details.anonymous);
+    if (anonymous) for (const key of S.iterate(Object.keys(headers))) if (S.regex(/^cookie2?$/i).test(key)) delete headers[key];
+    if (details.nocache) {
+      addDefaultHeader('Cache-Control', 'no-cache');
+      addDefaultHeader('Pragma', 'no-cache');
+    } else if (details.revalidate) {
+      addDefaultHeader('Cache-Control', 'max-age=0');
+    }
+    const mime = details.overrideMimeType == null ? '' : String(details.overrideMimeType);
+    if (mime.length > 256 || S.regex(/[\r\n]/).test(mime)) throw new Error('Invalid overrideMimeType');
+    const data = { __proto__: null, url: url.href, method, redirect,
+      headers, timeout: Number(details.timeout) || 0, responseType: type || 'text', overrideMimeType: mime,
+      anonymous, progress: typeof details.onprogress === 'function' || typeof details.onreadystatechange === 'function',
+      upload: Boolean(details.upload && typeof details.upload === 'object') };
+    if (!Number.isSafeInteger(data.timeout) || data.timeout < 0 || data.timeout > 2147483647) throw new Error('Invalid request timeout');
+    if (details.user != null || details.password != null) {
+      data.user = details.user == null ? '' : String(details.user);
+      data.password = details.password == null ? '' : String(details.password);
+      if (S.includes(data.user, ':') || S.regex(/\0/).test(data.user + data.password)
+          || S.encode(new TextEncoder(), data.user + data.password).length > 4096)
+        throw new Error('Invalid HTTP credentials or exceeds 4 KiB');
+    }
+    const textBytes = value => S.encode(new TextEncoder(), value);
+    // Overall values follow browser/memory capacity; the native bridge frames are bounded.
+    const checkSize = size => { if (!Number.isSafeInteger(size) || size < 0) throw new Error('Invalid request body size'); };
+    const setContentType = value => {
+      if (value && !Object.keys(headers).some(key => S.toLowerCase(key) === 'content-type')) headers['Content-Type'] = value;
+    };
+    const encodeBytes = bytes => {
+      checkSize(bytes.length);
+      let raw = '';
+      for (let offset = 0; offset < bytes.length; offset += 8192) raw += String.fromCharCode(...S.iterate(bytes.subarray(offset, offset + 8192)));
+      data.body = btoa(raw);
+    };
+    // Response uses the browser's multipart encoder (including duplicate fields and file names).
+    // Snapshot entries before asynchronous encoding; the bridge sends bounded frames.
+    let preparation = null, cancelPreparation = () => {};
+    const body = details.data;
+    if (body != null && !S.includes(S.array(['GET', 'HEAD']), data.method)) {
+      if (typeof body === 'string' || typeof body !== 'object') {
+        const value = String(body);
+        if (details.binary) {
+          checkSize(value.length);
+          const bytes = new Uint8Array(value.length);
+          for (let i = 0; i < value.length; i++) bytes[i] = S.charCodeAt(value, i) & 255;
+          encodeBytes(bytes);
+        } else { checkSize(textBytes(value).length); data.data = value; setContentType('text/plain;charset=UTF-8'); }
+      } else if (S.isParams(body)) {
+        const value = S.paramsString(body); checkSize(textBytes(value).length); data.data = value;
+        setContentType('application/x-www-form-urlencoded;charset=UTF-8');
+      } else if (S.isBuffer(body) || S.isView(body)) {
+        encodeBytes(S.isBuffer(body) ? new Uint8Array(body) : S.viewBytes(body));
+      } else if (S.isBlob(body)) {
+        checkSize(S.blobSize(body)); setContentType(S.blobType(body));
+        preparation = () => S.then(S.blobBuffer(body), value => encodeBytes(new Uint8Array(value)));
+      } else if (S.isStream(body)) {
+        let reader, cancelled = false;
+        const release = () => { if (reader) { S.streamRelease(reader); reader = null; } };
+        cancelPreparation = () => {
+          cancelled = true;
+          if (reader) S.then(S.streamCancel(reader), release, release);
+        };
+        preparation = async () => {
+          if (cancelled) return;
+          reader = S.streamReader(body);
+          const chunks = S.array([]); let size = 0;
+          try {
+            while (!cancelled) {
+              const item = await S.streamRead(reader);
+              if (cancelled) return;
+              if (item.done) break;
+              if (!S.isBytes(item.value)) throw new TypeError('ReadableStream chunks must be Uint8Array');
+              const bytes = new Uint8Array(item.value);
+              size += bytes.length; checkSize(size); chunks.push(bytes);
+            }
+            if (cancelled) return;
+            const bytes = new Uint8Array(size); let offset = 0;
+            for (const chunk of S.iterate(chunks)) { bytes.set(chunk, offset); offset += chunk.length; }
+            encodeBytes(bytes);
+          } catch (error) {
+            if (reader) S.then(S.streamCancel(reader), () => {}, () => {});
+            throw error;
+          } finally { release(); }
+        };
+      } else if (S.isForm(body)) {
+        let size = 0;
+        const copy = new FormData();
+        for (const [name, value] of S.iterate(S.formEntries(body))) {
+          size += 128 + textBytes(name).length + (typeof value === 'string' ? textBytes(value).length : S.blobSize(value) + textBytes(S.fileName(value)).length);
+          checkSize(size);
+          S.formAppend(copy, name, value);
+        }
+        preparation = () => {
+          const response = new Response(copy); setContentType(S.responseType(response));
+          return S.then(S.responseBuffer(response), value => encodeBytes(new Uint8Array(value)));
+        };
+      } else throw new TypeError('Unsupported request body');
+    }
+    return { __proto__: null, data, preparation, cancelPreparation, type };
+  };
+  const xhr = (backend, details, modern) => {
+    let prepared;
+    try { details = requestOptions(details); prepared = prepareRequest(details); }
+    catch (error) { return requestInitError(details, error); }
+    const { data, preparation, type } = prepared;
+    const callbacks = requests.createRequest(details, modern, type, {
+      __proto__: null,
+      decodeBinary(raw, kind, mime) {
+        if (typeof raw !== 'string') {
+          if (kind === 'blob') return new Blob(raw, { __proto__: null, type: mime });
+          let size = 0; for (const part of S.iterate(raw)) size += part.length;
+          const joined = new Uint8Array(size); let offset = 0;
+          for (const part of S.iterate(raw)) { joined.set(part, offset); offset += part.length; }
+          return joined.buffer;
+        }
+        const bytes = S.fromBase64(raw);
+        return kind === 'blob' ? new Blob(S.array([bytes]), { __proto__: null, type: mime }) : bytes.buffer;
+      },
+      parseHTML: (text, mime) => S.parseDocument(new DOMParser(), text, mime),
+    });
+    let finished = false, started = false, loadStartEmitted = false, id, eventSequence = 0;
+    const streamResponse = type === 'stream';
+    const binaryResponse = type === 'blob' || type === 'arraybuffer';
+    let received = 0, streaming = false, decoder;
+    let parts = S.array([]);
+    let streamController = null, streamClosed = false, streamCancelled = false;
+    let responseStream = null;
+    const closeStream = () => {
+      if (!streamClosed && streamController) {
+        streamClosed = true;
+        try { S.streamClose(streamController); } catch (_) { }
+      }
+    };
+    const errorStream = reason => {
+      if (!streamClosed && streamController) {
+        streamClosed = true;
+        try { S.streamError(streamController, new Error(reason)); } catch (_) { }
+      }
+    };
+    let uploadStarted = false, uploadDone = false, uploadLoaded = 0, uploadTotal = 0;
+    let latest = { __proto__: null, readyState: 1, status: 0, statusText: '', responseHeaders: '', responseText: '', response: null, responseXML: null,
+      finalUrl: data.url, loaded: 0, total: 0, lengthComputable: false, context: details.context };
+    // Convert Android cumulative snapshots into VM's response-changed event protocol.
+    let lastRaw, lastMime, availableBefore = false;
+    const dispatch = (event, response, available = false, upload = false) => {
+      const result = { __proto__: null, ...response };
+      const msg = { __proto__: null, type: event, upload, data: result, contentType: response.mime };
+      const raw = streamResponse ? responseStream : binaryResponse ? result.base64 : result.responseText;
+      delete result.base64; delete result.response; delete result.bodyStream;
+      if (!upload) {
+        const mime = requests.getContentType(msg);
+        if (!available || raw == null) {
+          callbacks.clearResponse(); availableBefore = false; lastRaw = undefined;
+        } else if (!availableBefore || raw !== lastRaw || mime !== lastMime) {
+          callbacks.resetResponse(); result.response = raw;
+          lastRaw = raw; lastMime = mime; availableBefore = true;
+        }
+      }
+      try { callbacks.receive(msg); } catch (error) { backend.callbackError(error); }
+    };
+    const emit = (name, value, available = false) => dispatch(S.slice(name, 2), value, available);
+    const uploadEvent = name => dispatch(S.slice(name, 2), { __proto__: null,
+      loaded: uploadLoaded, total: uploadTotal, lengthComputable: true, context: details.context }, false, true);
+    const start = () => {
+      if (started || finished) return;
+      started = true; emit('onreadystatechange', { __proto__: null, ...latest });
+      if (!finished && !streamResponse) {
+        loadStartEmitted = true;
+        emit('onloadstart', { __proto__: null, ...latest });
+      }
+    };
+    const finish = (reply, aborted = false) => {
+      if (finished) return;
+      if (reply.streamed && !reply.error) {
+        try {
+          if (reply.result.loaded !== received) throw new Error('Incomplete response transfer');
+          if (!streamResponse) {
+            if (decoder) parts.push(S.decodeText(decoder));
+            reply.result = { __proto__: null, ...reply.result,
+              ...(binaryResponse ? { __proto__: null, base64: parts } : { __proto__: null, responseText: parts.join('') }) };
+          }
+        } catch (error) { reply = { __proto__: null, error: describeError(error) }; }
+      } else if (streamResponse && !reply.error && reply.result) {
+        try {
+          if (reply.result.base64) {
+            const bytes = S.fromBase64(reply.result.base64);
+            if (!streamClosed && streamController) S.streamEnqueue(streamController, S.publicBytes(bytes));
+          } else if (reply.result.responseText) {
+            const bytes = S.encode(new TextEncoder(), String(reply.result.responseText));
+            if (!streamClosed && streamController) S.streamEnqueue(streamController, S.publicBytes(bytes));
+          }
+        } catch (error) { reply = { __proto__: null, error: describeError(error) }; }
+      }
+      finished = true;
+      if (id) backend.forget(id);
+      const response = { __proto__: null, ...latest, ...reply.result, readyState: 4, context: details.context };
+      const error = reply.error;
+      const event = aborted ? 'onabort' : reply.timeout ? 'ontimeout' : error ? 'onerror' : 'onload';
+      if (streamResponse) {
+        if (error) { if (!streamCancelled) errorStream(error); }
+        else {
+          if (!loadStartEmitted) { loadStartEmitted = true; emit('onloadstart', response, true); }
+          closeStream();
+        }
+      }
+      if (error) Object.assign(response, { __proto__: null, error, status: 0, statusText: '', responseHeaders: '', responseText: '' });
+      if (uploadStarted && !uploadDone) { uploadDone = true; uploadEvent(event); uploadEvent('onloadend'); }
+      emit('onreadystatechange', response, !error);
+      emit(event, response, !error); emit('onloadend', response, !error);
+      // Lazy response getters retain their own raw body; the abort handle need not retain another copy.
+      parts = S.array([]); decoder = null; lastRaw = undefined;
+    };
+    const abort = () => {
+      if (finished) return;
+      start(); if (finished) return;
+      prepared.cancelPreparation();
+      if (id) try { backend.cancel(id); } catch (error) { backend.fail(error); }
+      finish({ __proto__: null, error: 'Request aborted' }, true);
+    };
+    if (streamResponse) {
+      responseStream = S.createStream({
+        __proto__: null,
+        start(controller) { streamController = controller; },
+        cancel() { streamCancelled = true; streamClosed = true; if (!finished) abort(); },
+      });
+    }
+    const receive = reply => {
+      if (finished) return;
+      start(); if (finished) return;
+      if (reply.event === 'xhrData') {
+        try {
+          if (reply.offset < received) return; // Replayed bridge batch.
+          if (reply.offset !== received) throw new Error('Response chunk out of order');
+          const bytes = S.fromBase64(reply.base64);
+          streaming = true; received += bytes.length;
+          if (streamResponse) {
+            if (!streamClosed && streamController) S.streamEnqueue(streamController, S.publicBytes(bytes));
+          } else if (binaryResponse) parts.push(bytes);
+          else {
+            if (!decoder) {
+              const match = S.regex(/charset\s*=\s*["']?([^;"'\s]+)/i).exec(latest.mime || '');
+              try { decoder = S.textDecoder(match ? match[1] : 'utf-8'); } catch (_) { decoder = S.textDecoder('utf-8'); }
+            }
+            parts.push(S.decodeText(decoder, bytes, { __proto__: null, stream: true }));
+          }
+          latest = { __proto__: null, ...latest, readyState: 3, loaded: received };
+          if (data.progress) {
+            const response = { __proto__: null, ...latest, responseText: binaryResponse || streamResponse ? '' : parts.join('') };
+            emit('onreadystatechange', response, streamResponse || !binaryResponse);
+            if (!finished) emit('onprogress', response, streamResponse || !binaryResponse);
+          }
+        } catch (error) {
+          if (id) backend.cancel(id);
+          finish({ __proto__: null, error: describeError(error) });
+        }
+        return;
+      }
+      if (reply.event === 'xhrEvent') {
+        if (reply.sequence <= eventSequence) return;
+        eventSequence = reply.sequence;
+        if (reply.phase === 'upload') {
+          uploadLoaded = reply.loaded; uploadTotal = reply.total;
+          if (!uploadStarted) { uploadStarted = true; uploadEvent('onloadstart'); }
+          if (finished) return;
+          uploadEvent('onprogress');
+          if (finished) return;
+          if (reply.loaded === reply.total) { uploadDone = true; uploadEvent('onload'); uploadEvent('onloadend'); }
+          return;
+        }
+        streaming ||= !!reply.result?.bodyStream;
+        latest = { __proto__: null, ...latest, ...reply.result, readyState: reply.phase === 'headers' ? 2 : 3 };
+        if (streaming && reply.phase === 'progress') return; // Body chunks drive renderer-visible progress.
+        const response = { __proto__: null, ...latest };
+        if (streamResponse && reply.phase === 'headers') {
+          emit('onreadystatechange', response, true);
+          if (!finished && !loadStartEmitted) {
+            loadStartEmitted = true;
+            emit('onloadstart', response, true);
+          }
+          return;
+        }
+        emit('onreadystatechange', response, streamResponse || reply.phase === 'progress');
+        if (!finished && reply.phase === 'progress') emit('onprogress', response, true);
+        return;
+      }
+      finish(reply);
+    };
+    const send = () => {
+      if (finished) return;
+      try { id = backend.request('xhr', data, receive); }
+      catch (error) { start(); finish({ __proto__: null, error: describeError(error) }); }
+    };
+    if (preparation) Promise.resolve().then(() => { if (!finished) return preparation(); }).then(send,
+      error => { start(); finish({ __proto__: null, error: describeError(error) }); });
+    else send();
+    Promise.resolve().then(start);
+    callbacks.result.abort = abort;
+    return callbacks.result;
+  };
+
+  return { __proto__: null, storage, xhr, requestOptions, prepareRequest, requestInitError };
+}

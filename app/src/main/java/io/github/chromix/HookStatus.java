@@ -1,0 +1,230 @@
+package io.github.chromix;
+
+import java.util.*;
+
+/** Read-only entry-point checks and observed callback outcomes, never an installation counter. */
+final class HookStatus {
+    enum Health { OK, PENDING, ERROR, DONE }
+    private enum Phase { WAITING, INSTALLING, ACTIVE, FAILED, REMOVED, ROLLED_BACK, BLOCKED }
+    interface Check { void run() throws Throwable; }
+    static final class Target {
+        final String id, method;
+        Check check;
+        boolean checked, completed;
+        volatile boolean steady;
+        String checkError = "", callbackError = "";
+        Target(String id, String method) { this.id = id; this.method = method; }
+        String state() {
+            if (!checkError.isEmpty()) return "入口检查失败";
+            if (!callbackError.isEmpty()) return "回调异常";
+            if (!checked) return "待检查";
+            return completed ? "回调正常" : "入口可用 · 待触发验证";
+        }
+    }
+    static final class Entry {
+        final String id, group, title, state, target, error;
+        final Health health;
+        private final String checks;
+        Entry(Mutable value) {
+            id = value.id; group = value.group; title = value.title; state = state(value);
+            health = health(value);
+            target = value.target; error = value.error;
+            StringBuilder detail = new StringBuilder();
+            for (Target point : value.targets) {
+                detail.append("\n\n").append(point.method).append("\n");
+                detail.append(value.phase == Phase.ACTIVE ? point.state() : state);
+                if (!point.checkError.isEmpty()) detail.append("\n检查异常：").append(point.checkError);
+            }
+            checks = detail.toString();
+        }
+        String summary() { return state; }
+        String details() {
+            return state + "\n\nHook ID：" + id + "\n入口：" + (target.isEmpty() ? "尚未解析" : target)
+                    + checks + (error.isEmpty() ? "" : "\n\n最近异常记录：" + error);
+        }
+    }
+    private static final class Mutable {
+        final String id, group, title;
+        Phase phase = Phase.WAITING;
+        String target = "", error = "", callbackError = "";
+        final List<Target> targets = new ArrayList<>();
+        Mutable(String id, String group, String title) { this.id = id; this.group = group; this.title = title; }
+    }
+    private static String runtime = "尚未收到框架加载回调";
+    static synchronized void runtime(String framework, String version, int api, String moduleVersion,
+            long moduleCode, String process, int pid, boolean reloaded) {
+        runtime = "框架：" + framework + " " + version + " · API " + api
+                + "\n已加载模块：" + moduleVersion + " (" + moduleCode + ")"
+                + "\n进程：" + process + " · PID " + pid + "\n加载方式：" + (reloaded ? "热重载" : "冷启动");
+        deferred = false;
+    }
+    private static boolean deferred;
+    static synchronized void reloadDeferred() { deferred = true; }
+    static synchronized boolean isReloadDeferred() { return deferred; }
+    static synchronized String runtime() {
+        return runtime
+                + "\n原生子框架继承：" + NativeDevToolsBridge.status()
+                + "\n原生网络策略：" + ChromeNetworkPolicy.runtimeStatus()
+                + (deferred ? "\n上次热重载未执行，请在任务完成并退出模块页面后重试。" : "");
+    }
+    static synchronized String runtimeCore() {
+        return runtime;
+    }
+    private static final Map<String, Mutable> entries = new LinkedHashMap<>();
+    static {
+        define("attach", "启动", "Application.attach"); define("loader", "启动", "Chrome 类加载监听");
+        define("webrtc_profile", "启动", "Chrome 配置文件就绪");
+        define("document_dom", "网页", "主文档加载完成"); define("document_page", "网页", "主页面切换与恢复");
+        define("document_navigation", "网页", "主框架导航完成");
+        define("ui_intent", "系统回调", "通知 Intent 交付");
+        define("startup_view", "网页", "外部链接冷启动"); define("startup_tab_load", "网页", "首次导航脚本预注册");
+        define("menu_build", "网页菜单", "用户脚本菜单构建"); define("menu_click", "网页菜单", "用户脚本菜单点击");
+        define("page_info", "网站控件", "网站控件快捷入口");
+        define("settings_title_view", "设置", "自定义页面标题");
+        define("settings_view", "设置", "自定义页面创建");
+        define("settings_view_created", "设置", "自定义页面就绪"); define("settings_save", "设置", "页面状态保存");
+        define("settings_resume", "设置", "页面恢复"); define("settings_pause", "设置", "页面暂停");
+        define("settings_destroy", "设置", "页面视图销毁");
+        define("settings_back_activity", "设置", "Activity 返回导航"); define("settings_back_host", "设置", "宿主返回导航");
+        define("settings_main", "设置", "chromix 设置分组");
+        define("settings_result_activity", "设置", "Activity 文件选择结果"); define("settings_result_host", "设置", "宿主文件选择结果");
+        define("install_link", "脚本安装", "网页安装链接拦截");
+        define("download_delegate", "下载", "网页下载转交");
+        define("download_home", "下载内容", "下载器打开入口");
+    }
+    private static void define(String id, String group, String title) { entries.put(id, new Mutable(id, group, title)); }
+    static synchronized void attempting(String id, String target) {
+        Mutable previous = get(id);
+        Mutable value = new Mutable(id, previous.group, previous.title);
+        value.target = target; value.phase = Phase.INSTALLING;
+        entries.put(id, value);
+    }
+    static synchronized Target target(String id, String method) {
+        Target point = new Target(id, method); get(id).targets.add(point); return point;
+    }
+    static synchronized void registered(Target point, Check check) { point.check = check; }
+    static synchronized void installed(String id) {
+        Mutable value = get(id);
+        // Initialization can finish and remove the class-loader hooks during registration.
+        if (value.phase == Phase.INSTALLING) value.phase = Phase.ACTIVE;
+    }
+    static synchronized void failed(String id, Throwable failure) {
+        Mutable value = get(id); value.phase = Phase.FAILED; record(value, failure);
+    }
+    static synchronized void error(String id, Throwable failure) {
+        Mutable value = get(id); value.callbackError = record(value, failure);
+    }
+    static synchronized void error(Target point, Throwable failure) {
+        if (current(point)) {
+            point.steady = false;
+            point.callbackError = record(get(point.id), failure);
+        }
+    }
+    static void completed(Target point, Throwable failure) {
+        if (failure == null && point.steady) return;
+        synchronized (HookStatus.class) {
+            if (!current(point)) return;
+            point.completed = true;
+            point.callbackError = failure == null ? "" : describe(failure);
+            point.steady = failure == null;
+        }
+    }
+    private static boolean current(Target point) {
+        Mutable value = get(point.id);
+        return (value.phase == Phase.ACTIVE || value.phase == Phase.INSTALLING) && value.targets.contains(point);
+    }
+    private static String record(Mutable value, Throwable failure) {
+        String detail = describe(failure);
+        if (!detail.equals(value.error)) HookInstaller.log("HOOK_ERROR id=" + value.id + "\n" + detail);
+        return value.error = detail;
+    }
+    private static String describe(Throwable failure) {
+        // Exception messages may contain URLs or page data; record only types and module frames.
+        StringBuilder text = new StringBuilder(failure.getClass().getName());
+        Throwable cause = failure.getCause();
+        if (cause != null && cause != failure) text.append("\n原因类型：").append(cause.getClass().getName());
+        for (StackTraceElement frame : failure.getStackTrace()) if (frame.getClassName().startsWith("io.github.chromix")) {
+            text.append("\n").append(frame); if (text.length() > 1000) break;
+        }
+        return text.toString();
+    }
+    /** Re-resolve targets and inspect handle metadata without invoking or replacing host methods. */
+    static void check() {
+        Map<Target, Check> checks = new LinkedHashMap<>();
+        synchronized (HookStatus.class) {
+            for (Mutable value : entries.values()) if (value.phase == Phase.ACTIVE)
+                for (Target point : value.targets) if (point.check != null) checks.put(point, point.check);
+        }
+        for (Map.Entry<Target, Check> item : checks.entrySet()) {
+            String failure = "";
+            try { item.getValue().run(); }
+            catch (Throwable error) { failure = describe(error); }
+            synchronized (HookStatus.class) {
+                Target point = item.getKey();
+                if (!current(point)) continue;
+                if (!failure.isEmpty() && !failure.equals(point.checkError))
+                    HookInstaller.log("HOOK_CHECK_FAILED id=" + point.id + "\n" + failure);
+                point.checked = true; point.checkError = failure;
+            }
+        }
+    }
+    static synchronized void removed(String id) { get(id).phase = Phase.REMOVED; }
+    static synchronized void unavailable(String group, Throwable failure, boolean rollback) {
+        for (Mutable value : entries.values()) if (value.group.equals(group)) {
+            if (rollback && value.phase == Phase.ACTIVE) { value.phase = Phase.ROLLED_BACK; record(value, failure); }
+            else if (value.phase == Phase.WAITING) { value.phase = Phase.BLOCKED; record(value, failure); }
+        }
+    }
+    private static String state(Mutable value) {
+        return switch (value.phase) {
+            case WAITING -> "等待初始化";
+            case INSTALLING -> "正在初始化";
+            case FAILED -> "入口不可用";
+            case REMOVED -> "已结束（初始化完成）";
+            case ROLLED_BACK -> "已回滚";
+            case BLOCKED -> "不可用（前置失败）";
+            case ACTIVE -> {
+                if (value.targets.stream().anyMatch(point -> !point.checkError.isEmpty())) yield "入口检查失败";
+                if (hasCallbackError(value)) yield "回调异常";
+                if (value.targets.isEmpty() || value.targets.stream().anyMatch(point -> !point.checked)) yield "待检查";
+                if (value.targets.stream().allMatch(point -> point.completed)) yield "回调正常";
+                yield value.targets.stream().anyMatch(point -> point.completed)
+                        ? "入口可用 · 部分重载待验证" : "入口可用 · 待触发验证";
+            }
+        };
+    }
+    private static Health health(Mutable value) {
+        return switch (value.phase) {
+            case FAILED, ROLLED_BACK, BLOCKED -> Health.ERROR;
+            case REMOVED -> Health.DONE;
+            case WAITING, INSTALLING -> Health.PENDING;
+            case ACTIVE -> {
+                if (value.targets.stream().anyMatch(point -> !point.checkError.isEmpty()) || hasCallbackError(value))
+                    yield Health.ERROR;
+                if (value.targets.isEmpty() || value.targets.stream().anyMatch(point -> !point.checked || !point.completed))
+                    yield Health.PENDING;
+                yield Health.OK;
+            }
+        };
+    }
+    private static boolean hasCallbackError(Mutable value) {
+        return !value.callbackError.isEmpty() || value.targets.stream().anyMatch(point -> !point.callbackError.isEmpty());
+    }
+    static synchronized List<Entry> all() { return entries.values().stream().map(Entry::new).collect(java.util.stream.Collectors.toList()); }
+    static synchronized Entry entry(String id) { return new Entry(get(id)); }
+    static synchronized String summary() {
+        if (entries.values().stream().anyMatch(value -> value.phase == Phase.FAILED || value.phase == Phase.ROLLED_BACK
+                || value.phase == Phase.BLOCKED || (value.phase == Phase.ACTIVE && (hasCallbackError(value)
+                || value.targets.stream().anyMatch(point -> !point.checkError.isEmpty()))))) return "存在异常 · 查看各入口状态";
+        if (entries.values().stream().anyMatch(value -> value.phase == Phase.WAITING || value.phase == Phase.INSTALLING))
+            return "部分入口等待初始化";
+        if (entries.values().stream().anyMatch(value -> value.phase == Phase.ACTIVE && (value.targets.isEmpty()
+                || value.targets.stream().anyMatch(point -> !point.checked)))) return "入口状态待检查";
+        if (entries.values().stream().anyMatch(value -> value.phase == Phase.ACTIVE
+                && value.targets.stream().anyMatch(point -> !point.completed))) return "部分入口待触发验证";
+        return entries.values().stream().anyMatch(value -> value.phase == Phase.ACTIVE) ? "回调正常" : "当前无运行中的入口";
+    }
+    private static Mutable get(String id) {
+        Mutable result = entries.get(id); if (result == null) throw new IllegalArgumentException("Unknown hook: " + id); return result;
+    }
+}

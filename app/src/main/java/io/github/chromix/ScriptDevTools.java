@@ -1,0 +1,196 @@
+package io.github.chromix;
+
+import android.net.Credentials;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
+import android.os.Process;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.BufferedInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+/** One persistent, process-authenticated CDP page connection. Never opens a TCP port. */
+final class ScriptDevTools implements AutoCloseable {
+    private LocalSocket socket;
+    private DevToolsWire wire;
+    private volatile boolean closed;
+    boolean isClosed() { return closed; }
+    private static final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "Userscript-CDP-timeout"); thread.setDaemon(true); return thread;
+    });
+    static void stopDeadlines() {
+        deadlines.shutdownNow();
+        boolean interrupted = false;
+        while (!deadlines.isTerminated()) {
+            try { deadlines.awaitTermination(1, TimeUnit.SECONDS); }
+            catch (InterruptedException ignored) { interrupted = true; }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+    }
+
+    private final ExecutorService writes = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = ReloadWorkers.thread(task, "Chrome-CDP-write"); thread.setDaemon(true); return thread;
+    });
+    private final AtomicInteger sequence = new AtomicInteger();
+    private record Pending(String session, CompletableFuture<JSONObject> result) {}
+    private final Map<Integer, Pending> pending = new ConcurrentHashMap<>();
+    private final Consumer<JSONObject> events;
+    private final Consumer<String> disconnected;
+    private volatile String closeReason;
+
+    ScriptDevTools(int tabId, Consumer<JSONObject> events, Consumer<String> disconnected) throws Exception {
+        this.events = events; this.disconnected = disconnected;
+        try {
+            wire = connect();
+            JSONArray targets = new JSONArray(wire.targets());
+            boolean found = false;
+            for (int i = 0; i < targets.length(); i++) {
+                JSONObject target = targets.getJSONObject(i);
+                if (target.optString("id").equals(String.valueOf(tabId)) && target.optString("type").equals("page")) found = true;
+            }
+            closeSocket();
+            if (!found) throw new IOException("当前标签页的脚本预注册入口不可用");
+            wire = connect(); wire.upgrade("/devtools/page/" + tabId);
+            socket.setSoTimeout(0);
+            Thread reader = ReloadWorkers.thread(this::read, "Userscript-CDP-" + tabId); reader.setDaemon(true); reader.start();
+        } catch (Exception failure) { close(); throw failure; }
+    }
+
+    private DevToolsWire connect() throws IOException {
+        IOException lastFailure = null;
+        for (String name : new String[]{"chrome_devtools_remote_" + Process.myPid(), "chrome_devtools_remote"}) {
+            try {
+                socket = new LocalSocket();
+                socket.connect(new LocalSocketAddress(name, LocalSocketAddress.Namespace.ABSTRACT));
+                socket.setSoTimeout(5000);
+                Credentials peer = socket.getPeerCredentials();
+                if (peer.getPid() != Process.myPid() || peer.getUid() != Process.myUid()) throw new IOException("调试服务不属于当前 Chrome");
+                return new DevToolsWire(new BufferedInputStream(socket.getInputStream()), socket.getOutputStream());
+            } catch (IOException failure) { lastFailure = failure; closeSocket(); }
+        }
+        throw new CdpErrors.ServiceUnavailableException("Chrome 本地脚本预注册服务不可用", lastFailure);
+    }
+
+    static boolean reloadTab(int tabId) {
+        if (tabId < 0) return false;
+        try (ScriptDevTools client = new ScriptDevTools(tabId, ignored -> {}, ignored -> {})) {
+            client.command("Page.reload", new JSONObject());
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    JSONObject command(String method, JSONObject params) throws Exception {
+        return command("", method, params);
+    }
+
+    JSONObject command(String sessionId, String method, JSONObject params) throws Exception {
+        return commandAsync(sessionId, method, params, 10000, sessionId.isEmpty()).get(11, TimeUnit.SECONDS);
+    }
+
+    /** Responses are resolved by the reader; event handlers must dispatch without waiting here. */
+    CompletableFuture<JSONObject> commandAsync(String method, JSONObject params, long timeoutMs) {
+        return commandAsync(method, params, timeoutMs, true);
+    }
+
+    CompletableFuture<JSONObject> commandAsync(String method, JSONObject params, long timeoutMs, boolean closeOnTimeout) {
+        return commandAsync("", method, params, timeoutMs, closeOnTimeout);
+    }
+
+    CompletableFuture<JSONObject> commandAsync(String sessionId, String method, JSONObject params, long timeoutMs, boolean closeOnTimeout) {
+        CompletableFuture<JSONObject> result = new CompletableFuture<>();
+        Pending request = new Pending(sessionId, result);
+        int id;
+        synchronized (this) {
+            if (closed) { result.completeExceptionally(new IOException(closeReason)); return result; }
+            id = sequence.incrementAndGet();
+            pending.put(id, request);
+        }
+        ScheduledFuture<?> deadline = deadlines.schedule(() -> {
+            // The reader claims the same entry before delivering its response.
+            if (!pending.remove(id, request) || result.isDone()) return;
+            String reason = method + " 等待 Chrome 确认超时";
+            if (closeOnTimeout) closeWithReason(reason);
+            result.completeExceptionally(new IOException(reason));
+        }, timeoutMs, TimeUnit.MILLISECONDS);
+        result.whenComplete((value, failure) -> { deadline.cancel(false); pending.remove(id, request); });
+        try {
+            writes.execute(() -> {
+                if (result.isDone()) return;
+                try {
+                    JSONObject message = new JSONObject().put("id", id).put("method", method).put("params", params);
+                    if (!sessionId.isEmpty()) message.put("sessionId", sessionId);
+                    wire.sendLarge(message.toString());
+                } catch (Exception failure) { closeWithReason(method + " 写入失败（" + failure.getClass().getSimpleName() + "）"); }
+            });
+        } catch (RejectedExecutionException failure) { result.completeExceptionally(new IOException(closeReason, failure)); }
+        return result;
+    }
+
+    private void read() {
+        String reason = "Chrome 调试连接已关闭";
+        try {
+            while (!closed) {
+                JSONObject message = new JSONObject(wire.receive());
+                if (message.has("id")) {
+                    int id = message.getInt("id");
+                    JSONObject error = message.optJSONObject("error");
+                    JSONObject value = error == null ? message.getJSONObject("result") : null;
+                    Pending request = pending.remove(id);
+                    if (request == null) continue;
+                    CompletableFuture<JSONObject> result = request.result();
+                    if (error != null) {
+                        result.completeExceptionally(new CdpErrors.ProtocolException(
+                                error.optInt("code"), error.optString("message")));
+                    } else result.complete(value);
+                } else if ("Inspector.detached".equals(message.optString("method")) && !message.has("sessionId")) {
+                    reason = "Chrome 已分离此标签页的调试连接";
+                    JSONObject params = message.optJSONObject("params");
+                    String detail = params == null ? "" : params.optString("reason");
+                    if (!detail.isEmpty()) reason += "（" + detail + "）";
+                    break;
+                } else events.accept(message);
+            }
+        } catch (EOFException eof) {
+            reason = "Chrome 已结束此标签页的调试连接";
+        } catch (IOException failure) {
+            reason = "读取调试连接失败（" + failure.getMessage() + "）";
+        } catch (Exception failure) {
+            reason = "调试消息处理失败（" + failure.getClass().getSimpleName() + "）";
+        } finally {
+            closeWithReason(reason);
+            disconnected.accept(closeReason);
+        }
+    }
+
+    private void closeSocket() {
+        if (socket == null) return;
+        try { socket.shutdownInput(); } catch (IOException ignored) { }
+        try { socket.shutdownOutput(); } catch (IOException ignored) { }
+        try { socket.close(); } catch (IOException ignored) { }
+        socket = null;
+    }
+    @Override public void close() { closeWithReason("调试连接已关闭"); }
+    void close(String reason) { closeWithReason(reason == null || reason.isEmpty() ? "调试连接已关闭" : reason); }
+
+    void sessionsDetached(java.util.Set<String> sessions) {
+        pending.forEach((id, request) -> {
+            if (!request.session().isEmpty() && sessions.contains(request.session()) && pending.remove(id, request))
+                request.result().completeExceptionally(new CdpErrors.SessionDetachedException());
+        });
+    }
+
+    private synchronized void closeWithReason(String reason) {
+        if (closed) return;
+        closeReason = reason;
+        closed = true; closeSocket(); writes.shutdownNow();
+        for (Pending request : pending.values()) request.result().completeExceptionally(new IOException(reason));
+        pending.clear();
+    }
+}

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.chromix;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public final class NativeDevToolsBridgeTest {
+
+    @Test public void failsClosedOnJvmAndTearsDownWithoutBlockingReloadWorkers() {
+        assertFalse(NativeDevToolsBridge.isActive());
+        assertFalse(NativeDevToolsBridge.isPreparing());
+        assertNull(NativeDevToolsBridge.takeInherited("child-session-1"));
+
+        List<NativeDevToolsBridge.ScriptSpec> specs = List.of(
+                new NativeDevToolsBridge.ScriptSpec("__anchor__", "/*cp:test*/console.debug('ok')", "ChromeUserscripts-document"),
+                new NativeDevToolsBridge.ScriptSpec("announce-1", "console.log('emoji:\uD83D\uDE80')", "")
+        );
+        NativeDevToolsBridge.updateRoot("secret-1", specs);
+        NativeDevToolsBridge.removeRoot("secret-1");
+        NativeDevToolsBridge.uninstallOnUiThread();
+        // Regression check: hot-reload teardown must never leave a dangling ReloadWorkers thread.
+        ReloadWorkers.awaitStopped();
+        assertFalse(NativeDevToolsBridge.isActive());
+        assertFalse(NativeDevToolsBridge.isPreparing());
+    }
+
+    @Test public void applyInheritedPopulatesTargetAndIntegratesWithReleaseTargets() {
+        ScriptEarlyRuntime.Target child = new ScriptEarlyRuntime.Target("child-1", "");
+        assertFalse(ScriptEarlyRuntime.applyInherited(child, null));
+        assertFalse(child.nativelyInherited);
+
+        Map<String, String> inherited = new LinkedHashMap<>();
+        inherited.put("__anchor__", "1");
+        inherited.put("announce-a", "3");
+        inherited.put("announce-b", "4");
+
+        assertTrue(ScriptEarlyRuntime.applyInherited(child, inherited));
+        assertTrue(child.nativelyInherited);
+        assertEquals("1", child.anchorRegistration);
+        assertEquals(Map.of("announce-a", "3", "announce-b", "4"), child.registrations);
+
+        List<String> removedIds = new ArrayList<>();
+        ScriptEarlyRuntime.releaseTargets(List.of(child), "wake", (session, method, arguments) -> {
+            assertEquals("child-1", session);
+            if ("Page.removeScriptToEvaluateOnNewDocument".equals(method)) {
+                removedIds.add(String.valueOf(arguments.get("identifier")));
+            }
+            return CompletableFuture.completedFuture(null);
+        }).join();
+        assertEquals(List.of("3", "4", "1"), removedIds);
+    }
+}

@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.chromix;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.Drawable;
+import android.text.TextUtils;
+import android.util.AttributeSet;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+
+/** Reuses Chrome's native PageInfoRowView and PageInfo subpage container for Userscript & AdBlock entries. */
+final class ChromePageInfoHooks {
+    private static final String TAG_SCRIPTS = "chromix_page_info_scripts";
+    private static final String TAG_ADBLOCK = "chromix_page_info_adblock";
+    private static final String ROW_CLASS = "org.chromium.components.page_info.PageInfoRowView";
+    private static final String SECURITY_VIEW_CLASS = "org.chromium.components.page_info.ConnectionSecurityView";
+    private static volatile boolean active;
+    private static volatile Method launchMethod;
+    private static volatile Method removedMethod;
+
+    enum Tone { ACCENT, SUCCESS, WARNING, MUTED }
+    record RowSummary(String badge, String detail, Tone tone) {
+        String subtitle() {
+            if (badge.isEmpty()) return detail;
+            return detail.isEmpty() ? badge : badge + " · " + detail;
+        }
+    }
+
+    private ChromePageInfoHooks() { }
+
+    static boolean isActive() { return active; }
+
+    /** Keep app menu entry visible whenever user enabled it OR Page Info entry is unavailable/disabled. */
+    static boolean shouldShowAppMenu(NativeScriptUi ui) {
+        return ui.store.allowed(ScriptStore.APP_MENU_ENTRY)
+                || !active
+                || !ui.store.allowed(ScriptStore.PAGE_INFO_ENTRY);
+    }
+
+    static void install(NativeScriptUi ui) {
+        active = false;
+        launchMethod = null;
+        removedMethod = null;
+        for (String key : new String[]{"page_info_update", "page_info_dismiss"}) ChromeHostResolver.require(key);
+        for (String key : new String[]{"page_info_view", "page_info_row", "page_info_contents",
+                "page_info_row_icon", "page_info_row_title", "page_info_row_subtitle"}) {
+            ChromeHostResolver.requireField(key);
+        }
+        try {
+            launchMethod = ChromeHostResolver.require("page_info_launch");
+            removedMethod = ChromeHostResolver.require("page_info_subpage_removed");
+        } catch (Throwable unavailable) {
+            launchMethod = null;
+            removedMethod = null;
+        }
+        HookInstaller.method(ChromeHostResolver.require("page_info_update"), new HookInstaller.Callback("page_info") {
+            @Override protected void afterCall(HookInstaller.Call hook) {
+                if (hook.hasThrowable() || hook.thisObject == null) return;
+                try {
+                    attach(hook.thisObject, ui);
+                } catch (Throwable failure) {
+                    Log.w(ProbePolicy.LOG_TAG, "PAGE_INFO_ATTACH_FAILED: " + failure.getClass().getSimpleName());
+                }
+            }
+        });
+        active = true;
+        Log.i(ProbePolicy.LOG_TAG, "US_PAGE_INFO_HOOK_READY subpage=" + (launchMethod != null));
+    }
+
+    private static void attach(Object controller, NativeScriptUi ui) {
+        Object pageInfoViewObj = ChromeHostResolver.get("page_info_view", controller);
+        if (!(pageInfoViewObj instanceof View pageInfoView)) return;
+        Object anchorRow = ChromeHostResolver.get("page_info_row", pageInfoViewObj);
+        if (!(anchorRow instanceof View rowView)) return;
+        ViewGroup parent = resolveRowContainer(pageInfoView, rowView);
+        if (parent == null) return;
+
+        View existingScripts = parent.findViewWithTag(TAG_SCRIPTS);
+        View existingAdblock = parent.findViewWithTag(TAG_ADBLOCK);
+        if (!ui.store.allowed(ScriptStore.PAGE_INFO_ENTRY)) {
+            if (existingScripts != null) parent.removeView(existingScripts);
+            if (existingAdblock != null) parent.removeView(existingAdblock);
+            return;
+        }
+
+        Object contents = ChromeHostResolver.get("page_info_contents", controller);
+        Activity activity = resolveActivity(contents, rowView.getContext());
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+
+        String url = "";
+        boolean privateTab = false;
+        Object tab = ui.activeTab(activity);
+        if (tab != null) {
+            Object tabContents = HostReflection.callMethod(tab, "getWebContents");
+            if (contents == null || tabContents == contents) {
+                url = ChromeHost.urlSpec(HostReflection.callMethod(tab, "getUrl"));
+                privateTab = Boolean.TRUE.equals(HostReflection.callMethod(tab, "isIncognito"));
+            }
+        }
+        if (url.isEmpty() && contents != null) {
+            try { url = ChromeHost.urlSpec(HostReflection.callMethod(contents, "getLastCommittedUrl")); }
+            catch (Throwable ignored) { }
+        }
+        String site = UserScript.site(url);
+
+        RowSummary scriptRow = computeScriptSummary(ui.store, url, site, privateTab);
+        RowSummary adblockRow = computeAdblockSummary(ui.adblock, contents, url, site, privateTab);
+
+        Class<?> rowClass = rowView.getClass();
+        Context themed = NativeUi.settingsContext(activity);
+        int insertIndex = insertPosition(parent);
+
+        View scriptsView = existingScripts != null ? existingScripts : createNativeRow(rowClass, parent, TAG_SCRIPTS);
+        bindNativeRow(scriptsView, themed, "用户脚本", scriptRow, false,
+                () -> openEntry(activity, controller, pageInfoView, ui, false));
+        if (scriptsView.getParent() == null) {
+            parent.addView(scriptsView, insertIndex++);
+        }
+
+        View adblockView = existingAdblock != null ? existingAdblock : createNativeRow(rowClass, parent, TAG_ADBLOCK);
+        bindNativeRow(adblockView, themed, "广告拦截", adblockRow, true,
+                () -> openEntry(activity, controller, pageInfoView, ui, true));
+        trimBottomRowPadding(pageInfoView, adblockView, themed);
+        if (adblockView.getParent() == null) {
+            parent.addView(adblockView, insertIndex);
+        }
+    }
+
+    /** Chrome's FadingEdgeScrollView already adds 16dp bottom padding; trim the last row's bottom inset to avoid double whitespace. */
+    private static void trimBottomRowPadding(View pageInfoView, View lastRow, Context themed) {
+        boolean scrollHasBottomPad = false;
+        android.view.ViewParent p = pageInfoView.getParent();
+        for (int depth = 0; depth < 6 && p instanceof View v; depth++, p = v.getParent()) {
+            if (v instanceof android.widget.ScrollView && v.getPaddingBottom() >= NativeUi.dp(themed, 12)) {
+                scrollHasBottomPad = true;
+                break;
+            }
+        }
+        if (lastRow instanceof ViewGroup vg && vg.getChildCount() > 0) {
+            View inner = vg.getChildAt(0);
+            int targetBottom = NativeUi.dp(themed, scrollHasBottomPad ? 4 : 12);
+            if (inner.getPaddingBottom() != targetBottom) {
+                inner.setPaddingRelative(inner.getPaddingStart(), inner.getPaddingTop(),
+                        inner.getPaddingEnd(), targetBottom);
+            }
+        }
+    }
+
+    private static View createNativeRow(Class<?> rowClass, ViewGroup parent, String tag) {
+        View row = (View) HostReflection.newInstance(
+                rowClass, new Class<?>[]{Context.class, AttributeSet.class}, parent.getContext(), null);
+        row.setTag(tag);
+        row.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    private static void bindNativeRow(View row, Context themed, String title, RowSummary info,
+                                      boolean adblock, Runnable action) {
+        ImageView iconView = (ImageView) ChromeHostResolver.get("page_info_row_icon", row);
+        TextView titleView = (TextView) ChromeHostResolver.get("page_info_row_title", row);
+        TextView subtitleView = (TextView) ChromeHostResolver.get("page_info_row_subtitle", row);
+
+        row.setVisibility(View.VISIBLE);
+        Drawable icon = ChromeUiIcon.menu(themed, adblock);
+        iconView.setImageDrawable(icon);
+        iconView.setImageTintList(ColorStateList.valueOf(iconTint(themed, info.tone)));
+
+        titleView.setText(title);
+        titleView.setVisibility(View.VISIBLE);
+
+        String sub = info.subtitle();
+        subtitleView.setText(sub);
+        subtitleView.setVisibility(sub.isEmpty() ? View.GONE : View.VISIBLE);
+        subtitleView.setSingleLine(true);
+        subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+        subtitleView.setPadding(0, NativeUi.dp(themed, 4), 0, 0);
+
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setContentDescription(sub.isEmpty() ? title : title + "，" + sub);
+        row.setOnClickListener(v -> action.run());
+    }
+
+    /**
+     * In Chrome 158+, mConnectionRow (Lvej.U) is nested inside an inner connection_wrapper LinearLayout
+     * that becomes GONE on HTTP pages when ConnectionSecurityView is shown. Walk up to the outer
+     * page_info_row_wrapper LinearLayout that directly holds PageInfoRowView / ConnectionSecurityView.
+     */
+    private static ViewGroup resolveRowContainer(View pageInfoView, View anchorRow) {
+        if (!(anchorRow.getParent() instanceof ViewGroup immediate)) return null;
+        ViewGroup candidate = immediate;
+        ViewGroup current = immediate;
+        for (int depth = 0; depth < 4 && current != null && current != pageInfoView; depth++) {
+            if (current.getParent() instanceof ViewGroup outer && outer != pageInfoView) {
+                if (hasNativePageInfoRow(outer)) candidate = outer;
+                current = outer;
+            } else {
+                break;
+            }
+        }
+        return candidate;
+    }
+
+    private static int lastNativeRowIndex(ViewGroup group) {
+        int lastRow = -1;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (isOwnRow(child)) continue;
+            String name = child.getClass().getName();
+            if (ROW_CLASS.equals(name) || SECURITY_VIEW_CLASS.equals(name)) lastRow = i;
+        }
+        return lastRow;
+    }
+
+    private static boolean hasNativePageInfoRow(ViewGroup group) {
+        return lastNativeRowIndex(group) >= 0;
+    }
+
+    private static int insertPosition(ViewGroup parent) {
+        int lastRow = lastNativeRowIndex(parent);
+        return lastRow >= 0 ? lastRow + 1 : parent.getChildCount();
+    }
+
+    private static boolean isOwnRow(View view) {
+        Object tag = view.getTag();
+        return TAG_SCRIPTS.equals(tag) || TAG_ADBLOCK.equals(tag);
+    }
+
+    private static Activity resolveActivity(Object contents, Context viewContext) {
+        if (contents != null) {
+            try {
+                Object found = ChromeHostResolver.call("activity_from_contents", null, contents);
+                if (found instanceof Activity act) return act;
+            } catch (Throwable ignored) { }
+        }
+        Context current = viewContext;
+        for (int depth = 0; depth < 16 && current != null; depth++) {
+            if (current instanceof Activity act) return act;
+            if (!(current instanceof ContextWrapper wrapper)) break;
+            Context base = wrapper.getBaseContext();
+            if (base == current) break;
+            current = base;
+        }
+        return ChromeUiHooks.lastResumedActivity();
+    }
+
+    private static RowSummary computeScriptSummary(ScriptStore store, String url, String site, boolean privateTab) {
+        if (privateTab) return new RowSummary("", "无痕标签页不执行用户脚本", Tone.MUTED);
+        if (site.isEmpty()) return new RowSummary("", "此页面不支持用户脚本", Tone.MUTED);
+        boolean globalEnabled = store.allowed("global");
+        boolean siteEnabled = store.allowed("site:" + site);
+        int matched = 0;
+        if (globalEnabled && siteEnabled) {
+            for (ScriptStore.Entry entry : store.all()) {
+                if (store.runnable(entry, url)) matched++;
+            }
+        }
+        return scriptSummary(globalEnabled, siteEnabled, matched);
+    }
+
+    static RowSummary scriptSummary(boolean globalEnabled, boolean siteEnabled, int matchedCount) {
+        if (!globalEnabled) return new RowSummary("已总关闭", "点此开启或管理脚本", Tone.WARNING);
+        if (!siteEnabled) return new RowSummary("站点已暂停", "点此恢复或管理脚本", Tone.WARNING);
+        if (matchedCount > 0) return new RowSummary("匹配 " + matchedCount, "当前页面已启用", Tone.ACCENT);
+        return new RowSummary("", "此站点无匹配脚本 · 管理脚本", Tone.MUTED);
+    }
+
+    private static RowSummary computeAdblockSummary(AdBlockService adblock, Object contents,
+                                                    String url, String site, boolean privateTab) {
+        if (privateTab) return new RowSummary("", "无痕标签页不执行过滤", Tone.MUTED);
+        if (site.isEmpty()) return new RowSummary("", "此页面不支持过滤", Tone.MUTED);
+        boolean enabled = adblock.enabled();
+        boolean siteEnabled = true;
+        try { siteEnabled = adblock.siteEnabled(site); }
+        catch (Exception ignored) { }
+        String status = adblock.tabStatus(contents, site);
+        String blocked = adblock.tabBlocked(contents, url);
+        return adblockSummary(enabled, siteEnabled, status, blocked);
+    }
+
+    static RowSummary adblockSummary(boolean enabled, boolean siteEnabled, String status, String blocked) {
+        if (!enabled) return new RowSummary("已关闭", "点此开启广告过滤", Tone.WARNING);
+        if (!siteEnabled) return new RowSummary("站点已放行", "点此恢复本站过滤", Tone.WARNING);
+        long count = 0;
+        try { count = Long.parseLong(blocked); }
+        catch (NumberFormatException ignored) { }
+        if (count > 0) return new RowSummary("已拦截 " + count, status, Tone.SUCCESS);
+        return new RowSummary("已启用", status, Tone.SUCCESS);
+    }
+
+    private static void openEntry(Activity activity, Object controller, View pageInfoView,
+                                  NativeScriptUi ui, boolean adblock) {
+        if (launchSubpage(activity, controller, pageInfoView, ui, adblock)) return;
+        dismissPageInfo(controller);
+        ui.post(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            if (adblock) ui.adblockPanel(activity);
+            else ui.panel(activity);
+        });
+    }
+
+    private static boolean launchSubpage(Activity activity, Object controller, View pageInfoView,
+                                         NativeScriptUi ui, boolean adblock) {
+        Method launch = launchMethod;
+        Method removed = removedMethod;
+        if (launch == null || removed == null) return false;
+        Class<?> iface = launch.getParameterTypes()[0];
+        if (!iface.isInterface()) return false;
+        String title = adblock ? "广告拦截" : "用户脚本";
+
+        final View[] cachedView = {null};
+        final Runnable[] cleanupRef = {null};
+        final boolean[] subpageActive = {false};
+
+        Object proxy = Proxy.newProxyInstance(iface.getClassLoader(), new Class<?>[]{iface}, (p, method, args) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                return switch (method.getName()) {
+                    case "equals" -> args != null && args.length == 1 && p == args[0];
+                    case "hashCode" -> System.identityHashCode(p);
+                    case "toString" -> "ChromixPageInfoSubpage(" + title + ")";
+                    default -> null;
+                };
+            }
+            if (method.getParameterCount() == 0 && method.getReturnType() == String.class) {
+                return title;
+            }
+            if (method.getParameterCount() == 0 && method.getReturnType() == View.class) {
+                if (cachedView[0] == null) {
+                    subpageActive[0] = true;
+                    SubpageHolder built = buildSubpageView(activity, controller, ui, adblock,
+                            () -> subpageActive[0] && !activity.isFinishing() && !activity.isDestroyed());
+                    cachedView[0] = built.root;
+                    cleanupRef[0] = built.session.cleanup();
+                    built.root.post(built.session.start());
+                }
+                return cachedView[0];
+            }
+            if (method.equals(removed)) {
+                subpageActive[0] = false;
+                if (cleanupRef[0] != null) {
+                    try { cleanupRef[0].run(); }
+                    catch (Throwable ignored) { }
+                    cleanupRef[0] = null;
+                }
+                cachedView[0] = null;
+                ui.post(() -> {
+                    if (pageInfoView.isAttachedToWindow()) {
+                        try { attach(controller, ui); }
+                        catch (Throwable ignored) { }
+                    }
+                });
+                return null;
+            }
+            return defaultValue(method.getReturnType());
+        });
+
+        try {
+            launch.invoke(controller, proxy);
+            return true;
+        } catch (Throwable failure) {
+            subpageActive[0] = false;
+            if (cleanupRef[0] != null) {
+                try { cleanupRef[0].run(); } catch (Throwable ignored) { }
+            }
+            Log.w(ProbePolicy.LOG_TAG, "PAGE_INFO_SUBPAGE_FAILED: " + failure.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private static Object defaultValue(Class<?> returnType) {
+        if (!returnType.isPrimitive() || returnType == void.class) return null;
+        if (returnType == boolean.class) return false;
+        if (returnType == int.class) return 0;
+        if (returnType == long.class) return 0L;
+        if (returnType == float.class) return 0f;
+        if (returnType == double.class) return 0d;
+        if (returnType == short.class) return (short) 0;
+        if (returnType == byte.class) return (byte) 0;
+        if (returnType == char.class) return '\0';
+        return null;
+    }
+
+    private record SubpageHolder(View root, NativeScriptUi.PanelSession session) { }
+
+    private static SubpageHolder buildSubpageView(Activity activity, Object controller, NativeScriptUi ui,
+                                                  boolean adblock, java.util.function.BooleanSupplier showing) {
+        Context ctx = NativeUi.settingsContext(activity);
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        // Align 16dp horizontally with Chrome's PageInfo subpage header (0x7f080bb8 = 16dp);
+        // keep bottom padding minimal because Chrome's FadingEdgeScrollView already adds 16dp.
+        root.setPaddingRelative(NativeUi.dp(ctx, 16), NativeUi.dp(ctx, 2),
+                NativeUi.dp(ctx, 16), NativeUi.dp(ctx, 2));
+
+        LinearLayout banner = new LinearLayout(ctx);
+        banner.setOrientation(LinearLayout.HORIZONTAL);
+        banner.setGravity(Gravity.CENTER_VERTICAL);
+        banner.setBackground(NativeUi.shape(ctx, NativeUi.secondaryContainer(ctx), 16));
+        banner.setPaddingRelative(NativeUi.dp(ctx, 14), NativeUi.dp(ctx, 8),
+                NativeUi.dp(ctx, 8), NativeUi.dp(ctx, 8));
+        banner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(-1, -2);
+        bannerLp.bottomMargin = NativeUi.dp(ctx, 10);
+
+        TextView bannerText = new TextView(ctx);
+        bannerText.setTextSize(12);
+        bannerText.setTextColor(NativeUi.onSecondaryContainer(ctx));
+        bannerText.setMaxLines(2);
+        bannerText.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, -2, 1);
+        textLp.setMarginEnd(NativeUi.dp(ctx, 8));
+        banner.addView(bannerText, textLp);
+
+        Button bannerBtn = ui.material.compactPrimaryButton(ctx);
+        bannerBtn.setText("立即刷新");
+        banner.addView(bannerBtn, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(banner, bannerLp);
+
+        LinearLayout content = new LinearLayout(ctx);
+        content.setOrientation(LinearLayout.VERTICAL);
+        root.addView(content, new LinearLayout.LayoutParams(-1, -2));
+
+        NativeScriptUi.PanelHost host = new NativeScriptUi.PanelHost() {
+            @Override public boolean isShowing() { return showing.getAsBoolean(); }
+            @Override public void dismiss() { dismissPageInfo(controller); }
+            @Override public void notifyChanged(String message, Runnable reloadAction) {
+                bannerText.setText(message);
+                if (reloadAction != null) {
+                    bannerBtn.setVisibility(View.VISIBLE);
+                    bannerBtn.setOnClickListener(v -> reloadAction.run());
+                } else {
+                    bannerBtn.setVisibility(View.GONE);
+                    bannerBtn.setOnClickListener(null);
+                }
+                banner.setVisibility(View.VISIBLE);
+            }
+            @Override public boolean embedded() { return true; }
+        };
+
+        NativeScriptUi.PanelSession session = adblock
+                ? AdBlockPanels.buildPanelContent(ui, activity, ctx, content, host)
+                : ui.buildScriptPanelContent(activity, ctx, content, host);
+        return new SubpageHolder(root, session);
+    }
+
+    private static void dismissPageInfo(Object controller) {
+        try { ChromeHostResolver.call("page_info_dismiss", controller); }
+        catch (Throwable ignored) { }
+    }
+
+    private static int iconTint(Context ctx, Tone tone) {
+        return switch (tone) {
+            case ACCENT -> NativeUi.accent(ctx);
+            case SUCCESS -> NativeUi.success(ctx);
+            case WARNING -> NativeUi.warning(ctx);
+            case MUTED -> NativeUi.color(ctx, android.R.attr.textColorSecondary);
+        };
+    }
+}

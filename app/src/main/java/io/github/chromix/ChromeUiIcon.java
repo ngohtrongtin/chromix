@@ -1,0 +1,154 @@
+package io.github.chromix;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.Drawable;
+
+/** Module-owned action glyphs in a 24-unit viewport; the enclosing widget supplies tint. */
+final class ChromeUiIcon extends Drawable {
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final int size;
+    private ColorStateList tint;
+
+    ChromeUiIcon(Context context, String name) {
+        this(context, name, 20);
+    }
+
+    /** App menu glyphs use Chrome's 24dp icon slot; its binder supplies the stateful tint. */
+    static ChromeUiIcon menu(Context context, boolean adblock) {
+        return new ChromeUiIcon(context, adblock ? "广告拦截" : "用户脚本", 24);
+    }
+
+    private ChromeUiIcon(Context context, String name, int sizeDp) {
+        size = Math.round(sizeDp * context.getResources().getDisplayMetrics().density);
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.8f);
+        paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND);
+        switch (name) {
+            case "用户脚本" -> {
+                // Solid monochrome chevrons, matching Material's 2-unit visual weight.
+                paint.setStyle(Paint.Style.FILL);
+                line(8, 6, 9.4f, 7.4f, 4.8f, 12, 9.4f, 16.6f, 8, 18, 2, 12); path.close();
+                line(16, 6, 22, 12, 16, 18, 14.6f, 16.6f, 19.2f, 12, 14.6f, 7.4f); path.close();
+            }
+            case "广告拦截" -> {
+                // Outlined shield with a block mark, without implying the current on/off state.
+                paint.setStyle(Paint.Style.FILL);
+                path.setFillType(Path.FillType.EVEN_ODD);
+                line(12, 2, 4, 5, 4, 11);
+                path.cubicTo(4, 16.05f, 7.41f, 20.74f, 12, 22);
+                path.cubicTo(16.59f, 20.74f, 20, 16.05f, 20, 11);
+                path.lineTo(20, 5); path.close();
+                line(12, 4.13f, 6, 6.38f, 6, 11);
+                path.cubicTo(6, 14.95f, 8.55f, 18.78f, 12, 19.92f);
+                path.cubicTo(15.45f, 18.78f, 18, 14.95f, 18, 11);
+                path.lineTo(18, 6.38f); path.close();
+                path.addRect(8, 10, 16, 12, Path.Direction.CW);
+            }
+            case "设置" -> {
+                path.addCircle(12, 12, 4, Path.Direction.CW);
+                line(9, 3, 15, 3, 16, 6, 19, 7, 21, 12, 19, 17, 16, 18, 15, 21, 9, 21, 8, 18, 5, 17, 3, 12, 5, 7, 8, 6, 9, 3);
+            }
+            case "选择元素" -> {
+                line(8, 3, 3, 3, 3, 8); line(16, 3, 21, 3, 21, 8);
+                line(3, 16, 3, 21, 8, 21);
+                line(11, 10, 13, 21, 16, 17, 21, 15, 11, 10);
+            }
+            case "搜索" -> { path.addCircle(10, 10, 6, Path.Direction.CW); line(15, 15, 21, 21); }
+            case "更多" -> {
+                paint.setStyle(Paint.Style.FILL);
+                for (int y : new int[]{5, 12, 19}) path.addCircle(12, y, 1.6f, Path.Direction.CW);
+            }
+            case "命令" -> { line(4, 5, 4, 12, 19, 12); line(14, 7, 19, 12, 14, 17); }
+            case "展开" -> line(6, 9, 12, 15, 18, 9);
+            case "收起" -> line(6, 15, 12, 9, 18, 15);
+            case "保存" -> line(4, 12, 9, 17, 20, 6);
+            case "链接" -> {
+                line(10, 7, 12, 5); path.cubicTo(18, -1, 25, 6, 19, 12); path.lineTo(17, 14);
+                line(14, 17, 12, 19); path.cubicTo(6, 25, -1, 18, 5, 12); path.lineTo(7, 10);
+                line(8, 16, 16, 8);
+            }
+            case "文件" -> {
+                line(14, 3, 5, 3, 5, 21, 19, 21, 19, 8, 14, 3, 14, 8, 19, 8);
+                line(8, 13, 16, 13); line(8, 17, 14, 17);
+            }
+            case "主页" -> {
+                line(3, 11, 12, 3, 21, 11); line(5, 10, 5, 21, 10, 21, 10, 14, 14, 14, 14, 21, 19, 21, 19, 10);
+            }
+            case "支持" -> {
+                line(4, 4, 20, 4, 20, 17, 10, 17, 4, 22, 4, 4);
+                line(8, 9, 16, 9); line(8, 13, 13, 13);
+            }
+            case "编辑" -> {
+                line(4, 20, 5, 15, 16, 4, 20, 8, 9, 19, 4, 20);
+                line(14, 6, 18, 10);
+            }
+            case "导出" -> {
+                line(12, 15, 12, 3); line(8, 7, 12, 3, 16, 7);
+                line(4, 14, 4, 20, 20, 20, 20, 14);
+            }
+            case "删除" -> {
+                line(4, 6, 20, 6); line(9, 6, 9, 3, 15, 3, 15, 6);
+                line(6, 6, 7, 21, 17, 21, 18, 6);
+                line(10, 10, 10, 17); line(14, 10, 14, 17);
+            }
+            case "全选", "取消全选" -> {
+                path.addRect(7, 3, 21, 17, Path.Direction.CW);
+                line(3, 7, 3, 21, 17, 21);
+                if ("全选".equals(name)) line(10, 10, 13, 13, 18, 7);
+                else line(10, 10, 18, 10);
+            }
+            case "关闭" -> { line(6, 6, 18, 18); line(18, 6, 6, 18); }
+            case "撤回" -> {
+                line(9, 4, 4, 9, 9, 14);
+                path.moveTo(4, 9); path.lineTo(14, 9);
+                path.cubicTo(22, 9, 22, 20, 14, 20); path.lineTo(10, 20);
+            }
+            case "下载" -> {
+                // Flat Material 3 download arrow + rounded bottom bar.
+                paint.setStyle(Paint.Style.FILL);
+                line(11, 4, 13, 4, 13, 12.17f, 16.59f, 8.58f, 18, 10, 12, 16, 6, 10, 7.41f, 8.59f, 11, 12.17f);
+                path.close();
+                path.addRoundRect(5, 18, 19, 20, 1, 1, Path.Direction.CW);
+            }
+            case "更新" -> {
+                line(12, 3, 12, 16); line(7, 11, 12, 16, 17, 11);
+                line(4, 17, 4, 21, 20, 21, 20, 17);
+            }
+            case "详情" -> {
+                path.addCircle(12, 12, 9, Path.Direction.CW);
+                line(12, 11, 12, 16);
+                path.addCircle(12, 8, 0.8f, Path.Direction.CW);
+            }
+            default -> { line(5, 12, 19, 12); line(12, 5, 12, 19); }
+        }
+    }
+
+    private void line(float... points) {
+        path.moveTo(points[0], points[1]);
+        for (int i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
+    }
+
+    @Override public void draw(Canvas canvas) {
+        canvas.save(); canvas.translate(getBounds().left, getBounds().top);
+        canvas.scale(getBounds().width() / 24f, getBounds().height() / 24f);
+        canvas.drawPath(path, paint); canvas.restore();
+    }
+    @Override public int getIntrinsicWidth() { return size; }
+    @Override public int getIntrinsicHeight() { return size; }
+    @Override public void setTintList(ColorStateList value) { tint = value; onStateChange(getState()); }
+    @Override public boolean isStateful() { return tint != null && tint.isStateful(); }
+    @Override protected boolean onStateChange(int[] state) {
+        if (tint == null) return false;
+        paint.setColor(tint.getColorForState(state, tint.getDefaultColor()));
+        invalidateSelf(); return true;
+    }
+    @Override public void setAlpha(int value) { paint.setAlpha(value); invalidateSelf(); }
+    @Override public void setColorFilter(ColorFilter value) { paint.setColorFilter(value); invalidateSelf(); }
+    @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+}

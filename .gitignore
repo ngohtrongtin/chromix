@@ -1,0 +1,13 @@
+.gradle/
+**/build/
+local.properties
+*.apk
+*.so
+*.dex
+*.jks
+*.keystore
+__pycache__/
+artifacts/
+extras/
+node_modules/
+AGENTS.md

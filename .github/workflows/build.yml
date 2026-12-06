@@ -1,0 +1,292 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['[0-9]*-*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_dev:
+        description: '发布 GitHub 开发版 Pre-release（附带 Release + Debug APK）'
+        type: boolean
+        default: false
+      dev_tag:
+        description: '可选开发版标签或后缀（留空自动生成 <code>-<name>-dev.<sha>，也可填 dev.1 或完整标签）'
+        type: string
+        default: ''
+      release_notes:
+        description: '可选附加发布说明（显示在自动生成的变更列表之前）'
+        type: string
+        default: ''
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && !(github.event_name == 'workflow_dispatch' && inputs.publish_dev) }}
+
+jobs:
+  adblock-and-native:
+    name: AdBlock & Native Tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: adblock/package-lock.json
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install AdBlock dev dependencies
+        working-directory: adblock
+        run: npm ci --ignore-scripts
+
+      - name: Verify pinned vendor files and run AdBlock tests
+        working-directory: adblock
+        run: |
+          npm run verify-vendor
+          npm test
+
+      - name: Run C++ ASan/UBSan native bridge tests
+        run: |
+          g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Wall -Wextra \
+            app/src/test/cpp/devtools_native_test.cpp -o /tmp/devtools_native_test
+          /tmp/devtools_native_test
+
+  android-build:
+    name: Android Build, Tests & Lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release_mode: ${{ steps.release_meta.outputs.mode }}
+      release_tag: ${{ steps.release_meta.outputs.tag }}
+      release_version_name: ${{ steps.release_meta.outputs.version_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve build and release metadata
+        id: release_meta
+        env:
+          INPUT_PUBLISH_DEV: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_dev || 'false' }}
+          INPUT_DEV_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dev_tag || '' }}
+        run: |
+          VERSION_CODE=$(sed -n "s/^[[:space:]]*versionCode[[:space:]]*\([0-9][0-9]*\).*/\1/p" app/build.gradle | head -n 1)
+          VERSION_NAME=$(sed -n "s/^[[:space:]]*versionName[[:space:]]*'\([^']*\)'.*/\1/p" app/build.gradle | head -n 1)
+          if [ -z "${VERSION_CODE}" ] || [ -z "${VERSION_NAME}" ]; then
+            echo "::error::Failed to parse versionCode/versionName from app/build.gradle"
+            exit 1
+          fi
+
+          MODE="none"
+          TAG=""
+          BUILD_VERSION_NAME="${VERSION_NAME}"
+          VERSION_NAME_OVERRIDE=""
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            EXPECTED="${VERSION_CODE}-${VERSION_NAME}"
+            if [ "${GITHUB_REF_NAME}" = "${EXPECTED}" ]; then
+              TAG="${GITHUB_REF_NAME}"
+              case "${VERSION_NAME}" in
+                *-*) MODE="prerelease" ;;
+                *) MODE="release" ;;
+              esac
+            elif printf '%s\n' "${GITHUB_REF_NAME}" | grep -Eq "^${VERSION_CODE}-${VERSION_NAME//./\\.}-(dev|alpha|beta|rc)([.-]?[0-9A-Za-z-]+)?$"; then
+              MODE="prerelease"
+              TAG="${GITHUB_REF_NAME}"
+              BUILD_VERSION_NAME="${GITHUB_REF_NAME#${VERSION_CODE}-}"
+              VERSION_NAME_OVERRIDE="${BUILD_VERSION_NAME}"
+            else
+              echo "::error::Release tag '${GITHUB_REF_NAME}' must match '${EXPECTED}' (stable) or '${EXPECTED}-(dev|alpha|beta|rc)[.<id>]' (pre-release)"
+              exit 1
+            fi
+          elif [ "${INPUT_PUBLISH_DEV}" = "true" ]; then
+            MODE="prerelease"
+            SHORT_SHA="${GITHUB_SHA::7}"
+            if [ -z "${INPUT_DEV_TAG}" ]; then
+              TAG="${VERSION_CODE}-${VERSION_NAME}-dev.${SHORT_SHA}"
+              BUILD_VERSION_NAME="${VERSION_NAME}-dev.${SHORT_SHA}"
+            else
+              if ! printf '%s\n' "${INPUT_DEV_TAG}" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+                echo "::error::Invalid dev_tag '${INPUT_DEV_TAG}'; only [0-9A-Za-z._-] allowed"
+                exit 1
+              fi
+              if printf '%s\n' "${INPUT_DEV_TAG}" | grep -Eq '^[0-9]+-.+'; then
+                TAG="${INPUT_DEV_TAG}"
+                BUILD_VERSION_NAME="${INPUT_DEV_TAG#*-}"
+              else
+                TAG="${VERSION_CODE}-${VERSION_NAME}-${INPUT_DEV_TAG}"
+                BUILD_VERSION_NAME="${VERSION_NAME}-${INPUT_DEV_TAG}"
+              fi
+            fi
+            VERSION_NAME_OVERRIDE="${BUILD_VERSION_NAME}"
+          fi
+
+          {
+            echo "mode=${MODE}"
+            echo "tag=${TAG}"
+            echo "version_name=${BUILD_VERSION_NAME}"
+            echo "version_name_override=${VERSION_NAME_OVERRIDE}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved release metadata: mode=${MODE} tag=${TAG} version_name=${BUILD_VERSION_NAME}"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK 37 & verify NDK
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          PACKAGES="platforms;android-37.0 build-tools;37.0.0"
+          if ! find "${ANDROID_HOME}/ndk" -maxdepth 6 -name 'aarch64-linux-android28-clang++' 2>/dev/null | grep -q .; then
+            PACKAGES="${PACKAGES} ndk;27.2.12479018"
+          fi
+          "${SDKMANAGER}" ${PACKAGES}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare optional signing keystore
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.CHROMIX_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.CHROMIX_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CHROMIX_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CHROMIX_KEY_PASSWORD }}
+          RELEASE_MODE: ${{ steps.release_meta.outputs.mode }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            if [ "${RELEASE_MODE}" != "none" ]; then
+              echo "::error::Release and dev pre-release builds require signing secrets (CHROMIX_KEYSTORE_BASE64, CHROMIX_STORE_PASSWORD, CHROMIX_KEY_ALIAS, CHROMIX_KEY_PASSWORD)"
+              exit 1
+            fi
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run JVM unit tests, Lint, and assemble APK
+        env:
+          CHROMIX_STORE_FILE: ${{ steps.signing.outputs.enabled == 'true' && format('{0}/release.keystore', runner.temp) || '' }}
+          CHROMIX_STORE_PASSWORD: ${{ secrets.CHROMIX_STORE_PASSWORD }}
+          CHROMIX_KEY_ALIAS: ${{ secrets.CHROMIX_KEY_ALIAS }}
+          CHROMIX_KEY_PASSWORD: ${{ secrets.CHROMIX_KEY_PASSWORD }}
+          CHROMIX_VERSION_NAME_OVERRIDE: ${{ steps.release_meta.outputs.version_name_override }}
+        run: |
+          chmod +x gradlew
+          TASKS=":app:testDebugUnitTest :app:lintDebug :app:assembleDebug"
+          if [ "${{ steps.signing.outputs.enabled }}" = "true" ]; then
+            TASKS="${TASKS} :app:assembleRelease"
+          fi
+          ./gradlew ${TASKS}
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
+
+      - name: Collect APK artifacts and checksums
+        env:
+          BUILD_VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
+          RELEASE_MODE: ${{ steps.release_meta.outputs.mode }}
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/chromix-${BUILD_VERSION_NAME}-debug.apk"
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "dist/chromix-${BUILD_VERSION_NAME}-release.apk"
+            mkdir -p release-dist
+            cp app/build/outputs/apk/release/app-release.apk "release-dist/chromix-${BUILD_VERSION_NAME}-release.apk"
+            if [ "${RELEASE_MODE}" = "prerelease" ]; then
+              cp app/build/outputs/apk/debug/app-debug.apk "release-dist/chromix-${BUILD_VERSION_NAME}-debug.apk"
+            fi
+            (cd release-dist && sha256sum *.apk > SHA256SUMS.txt)
+          fi
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload CI APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chromix-apk
+          path: dist/*
+          retention-days: 30
+
+      - name: Upload Release APK artifact
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: chromix-release
+          path: release-dist/*
+          retention-days: 30
+
+      - name: Upload Lint report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+
+  release:
+    name: Publish GitHub Release
+    needs: [adblock-and-native, android-build]
+    if: needs.android-build.outputs.release_mode != 'none'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Release APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: chromix-release
+          path: release-dist
+
+      - name: Prepare release notes header
+        id: notes
+        env:
+          RELEASE_MODE: ${{ needs.android-build.outputs.release_mode }}
+          BUILD_VERSION_NAME: ${{ needs.android-build.outputs.release_version_name }}
+          CUSTOM_NOTES: ${{ github.event_name == 'workflow_dispatch' && inputs.release_notes || '' }}
+        run: |
+          if [ "${RELEASE_MODE}" = "prerelease" ]; then
+            {
+              echo "body<<RELEASE_BODY_EOF"
+              if [ -n "${CUSTOM_NOTES}" ]; then
+                printf '%s\n\n' "${CUSTOM_NOTES}"
+              fi
+              echo "> **开发版预发布（Pre-release）** · 基于提交 \`${GITHUB_SHA::7}\` 构建"
+              echo ">"
+              echo "> - \`chromix-${BUILD_VERSION_NAME}-release.apk\`：正式构建，日常使用"
+              echo "> - \`chromix-${BUILD_VERSION_NAME}-debug.apk\`：测试构建，含内置「自动测试」入口"
+              echo "> - 两个包均使用正式版签名，可直接覆盖安装"
+              echo "RELEASE_BODY_EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "body=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.android-build.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ needs.android-build.outputs.release_mode == 'prerelease' }}
+          make_latest: ${{ needs.android-build.outputs.release_mode == 'release' && 'true' || 'false' }}
+          generate_release_notes: true
+          body: ${{ steps.notes.outputs.body }}
+          files: release-dist/*

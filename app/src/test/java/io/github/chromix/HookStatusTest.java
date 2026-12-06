@@ -1,0 +1,176 @@
+package io.github.chromix;
+
+import org.junit.Before;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public final class HookStatusTest {
+    @Before public void resetEntries() {
+        for (HookStatus.Entry entry : HookStatus.all()) {
+            HookStatus.attempting(entry.id, ""); HookStatus.removed(entry.id);
+        }
+    }
+    private HookStatus.Target active(String id, HookStatus.Check check) {
+        HookStatus.attempting(id, "Host#event()");
+        HookStatus.Target point = HookStatus.target(id, "Host#event()");
+        HookStatus.registered(point, check); HookStatus.installed(id);
+        return point;
+    }
+    @Test public void resolvingAnEntryDoesNotClaimItsCallbackWorks() {
+        int[] checks = {0};
+        HookStatus.Target point = active("menu_click", () -> checks[0]++);
+        assertEquals("待检查", HookStatus.entry("menu_click").state);
+        HookStatus.check();
+        assertEquals(1, checks[0]);
+        assertEquals("入口可用 · 待触发验证", HookStatus.entry("menu_click").state);
+        assertEquals("部分入口待触发验证", HookStatus.summary());
+        HookStatus.completed(point, null);
+        assertEquals("回调正常", HookStatus.entry("menu_click").state);
+        assertEquals("回调正常", HookStatus.summary());
+        assertFalse(HookStatus.entry("menu_click").details().contains("触发次数"));
+        assertFalse(HookStatus.entry("menu_click").details().contains("已安装"));
+    }
+    @Test public void callbackFailureCanRecoverButKeepsSanitizedHistory() {
+        HookStatus.Target point = active("menu_click", () -> {});
+        HookStatus.check();
+        HookStatus.error(point, new IllegalStateException("https://private.example/secret"));
+        HookStatus.completed(point, new IllegalStateException());
+        HookStatus.Entry failed = HookStatus.entry("menu_click");
+        assertEquals("回调异常", failed.state);
+        assertTrue(failed.error.contains("IllegalStateException"));
+        assertFalse(failed.details().contains("private.example"));
+        HookStatus.check();
+        assertEquals("回调异常", HookStatus.entry("menu_click").state);
+        HookStatus.completed(point, null);
+        assertEquals("回调正常", HookStatus.entry("menu_click").state);
+        assertEquals(failed.error, HookStatus.entry("menu_click").error);
+        assertEquals("回调异常", failed.state);
+    }
+    @Test public void refreshDetectsTargetFailureEvenAfterASuccessfulCallback() {
+        boolean[] fail = {false};
+        HookStatus.Target point = active("menu_build", () -> {
+            if (fail[0]) throw new NoSuchMethodException("private target data");
+        });
+        HookStatus.completed(point, null); HookStatus.check();
+        assertEquals("回调正常", HookStatus.entry("menu_build").state);
+        fail[0] = true; HookStatus.check();
+        assertEquals("入口检查失败", HookStatus.entry("menu_build").state);
+        assertTrue(HookStatus.entry("menu_build").details().contains("NoSuchMethodException"));
+        assertFalse(HookStatus.entry("menu_build").details().contains("private target data"));
+        assertEquals("存在异常 · 查看各入口状态", HookStatus.summary());
+        fail[0] = false; HookStatus.check();
+        assertEquals("回调正常", HookStatus.entry("menu_build").state);
+    }
+    @Test public void overlappingCallbacksUseTheLastCompletedOutcome() {
+        HookStatus.Target point = active("menu_click", () -> {}); HookStatus.check();
+        Throwable failure = new IllegalStateException();
+        HookStatus.error(point, failure);
+        HookStatus.completed(point, null);
+        assertEquals("回调正常", HookStatus.entry("menu_click").state);
+        HookStatus.completed(point, failure);
+        assertEquals("回调异常", HookStatus.entry("menu_click").state);
+    }
+    @Test public void everyOverloadNeedsItsOwnCallbackEvidence() {
+        HookStatus.Target first = active("ui_intent", () -> {});
+        HookStatus.Target second = HookStatus.target("ui_intent", "Host#event(int)");
+        HookStatus.registered(second, () -> {});
+        HookStatus.completed(first, null); HookStatus.check();
+        assertEquals("入口可用 · 部分重载待验证", HookStatus.entry("ui_intent").state);
+        assertTrue(HookStatus.entry("ui_intent").details().contains("Host#event(int)\n入口可用 · 待触发验证"));
+        HookStatus.completed(second, null);
+        assertEquals("回调正常", HookStatus.entry("ui_intent").state);
+    }
+    @Test public void rollbackAndFailureHaveDifferentStatesAndSnapshotsDoNotMutate() {
+        active("document_dom", () -> {}); HookStatus.check();
+        HookStatus.Entry snapshot = HookStatus.entry("document_dom");
+        HookStatus.failed("document_page", new NoSuchMethodException("missing"));
+        HookStatus.unavailable("网页", new NoSuchMethodException(), true);
+        assertEquals("已回滚", HookStatus.entry("document_dom").state);
+        assertEquals("入口不可用", HookStatus.entry("document_page").state);
+        assertEquals("入口可用 · 待触发验证", snapshot.state);
+    }
+    @Test public void finishedListenersAreNotRecheckedOrRevivedByLateInstallation() {
+        int[] checks = {0};
+        HookStatus.Target point = active("loader", () -> checks[0]++);
+        HookStatus.removed("loader"); HookStatus.installed("loader");
+        HookStatus.completed(point, null); HookStatus.check();
+        assertEquals("已结束（初始化完成）", HookStatus.entry("loader").state);
+        assertEquals(0, checks[0]);
+        assertTrue(HookStatus.all().stream().anyMatch(entry -> entry.id.equals("settings_result_host")));
+        assertEquals(HookStatus.all().size(), HookStatus.all().stream().map(entry -> entry.id).distinct().count());
+    }
+    @Test public void replacedCallbacksAndChecksCannotModifyNewEntry() {
+        HookStatus.Target old = active("menu_click", () -> {
+            active("menu_click", () -> {});
+            throw new IllegalStateException("stale check");
+        });
+        HookStatus.check();
+        HookStatus.error(old, new IllegalStateException()); HookStatus.completed(old, null);
+        assertEquals("待检查", HookStatus.entry("menu_click").state);
+        assertEquals("", HookStatus.entry("menu_click").error);
+        HookStatus.check();
+        assertEquals("入口可用 · 待触发验证", HookStatus.entry("menu_click").state);
+    }
+    @Test public void runtimeReportIncludesLoadedModuleVersionAndLogicalHookId() {
+        HookStatus.runtime("LSPosed", "2.2.1", 102, "0.3.29", 38, "com.android.chrome", 123, false);
+        String report = HookStatus.runtime();
+        assertTrue(report.contains("API 102")); assertTrue(report.contains("0.3.29 (38)"));
+        assertTrue(report.contains("PID 123")); assertTrue(report.contains("加载方式：冷启动"));
+        HookStatus.reloadDeferred();
+        assertTrue(HookStatus.runtime().contains("未执行"));
+        HookStatus.runtime("LSPosed", "2.2.1", 102, "0.4.7", 51, "com.android.chrome", 123, true);
+        assertTrue(HookStatus.runtime().contains("加载方式：热重载"));
+        assertFalse(HookStatus.runtime().contains("未执行"));
+        assertTrue(HookStatus.entry("menu_build").details().contains("Hook ID：menu_build"));
+    }
+    @Test public void retiredAndConsolidatedHooksAreAbsentAndSteadyFastPathRecovers() {
+        java.util.Set<String> ids = HookStatus.all().stream().map(entry -> entry.id)
+                .collect(java.util.stream.Collectors.toSet());
+        for (String removed : new String[]{"document_element", "download_menu_scope",
+                "settings_title_preferences", "settings_preferences"}) {
+            assertFalse(ids.contains(removed));
+        }
+        HookStatus.Target point = active("document_navigation", () -> {});
+        HookStatus.check();
+        assertFalse(point.steady);
+        HookStatus.completed(point, null);
+        assertTrue(point.steady);
+        HookStatus.completed(point, null);
+        assertEquals("回调正常", HookStatus.entry("document_navigation").state);
+        HookStatus.error(point, new IllegalStateException("boom"));
+        assertFalse(point.steady);
+        HookStatus.completed(point, new IllegalStateException("boom"));
+        assertFalse(point.steady);
+        assertEquals("回调异常", HookStatus.entry("document_navigation").state);
+        HookStatus.completed(point, null);
+        assertTrue(point.steady);
+        assertEquals("回调正常", HookStatus.entry("document_navigation").state);
+    }
+
+    @Test public void healthClassificationAndPageGroupingAreConsistent() {
+        HookStatus.Target okPoint = active("document_dom", () -> {});
+        HookStatus.Target pendingPoint = active("menu_click", () -> {});
+        HookStatus.Target errPoint = active("settings_main", () -> {});
+        HookStatus.check();
+        HookStatus.completed(okPoint, null);
+        HookStatus.error(errPoint, new IllegalStateException("boom"));
+
+        assertEquals(HookStatus.Health.OK, HookStatus.entry("document_dom").health);
+        assertEquals(HookStatus.Health.PENDING, HookStatus.entry("menu_click").health);
+        assertEquals(HookStatus.Health.ERROR, HookStatus.entry("settings_main").health);
+        assertEquals(HookStatus.Health.DONE, HookStatus.entry("loader").health);
+
+        assertEquals("core", HookStatusPage.bucket(HookStatus.entry("document_dom")));
+        assertEquals("core", HookStatusPage.bucket(HookStatus.entry("menu_click")));
+        assertEquals("settings", HookStatusPage.bucket(HookStatus.entry("settings_main")));
+        assertEquals("init", HookStatusPage.bucket(HookStatus.entry("loader")));
+        assertEquals("init", HookStatusPage.bucket(HookStatus.entry("startup_view")));
+
+        assertEquals("正常", HookStatusPage.badgeFor(HookStatus.Health.OK, "回调正常"));
+        assertEquals("待验证", HookStatusPage.badgeFor(HookStatus.Health.PENDING, "入口可用 · 待触发验证"));
+        assertEquals("异常", HookStatusPage.badgeFor(HookStatus.Health.ERROR, "回调异常"));
+        assertEquals("已结束", HookStatusPage.badgeFor(HookStatus.Health.DONE, "已结束（初始化完成）"));
+        assertEquals("已关闭", HookStatusPage.badgeFor(HookStatus.Health.DONE, "已关闭"));
+        assertNotNull(pendingPoint);
+    }
+}

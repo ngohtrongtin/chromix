@@ -1,0 +1,954 @@
+package io.github.chromix;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
+
+/** Userscript management list, URL/file import flows, and script editor bridge. */
+final class ScriptManagerPage {
+    static final int EDIT_SCRIPT = 28744;
+
+    private record EditRequest(ScriptDraft draft, ScriptStore.Entry original, android.os.Binder bridge) {}
+
+    private final NativeScriptUi ui;
+    private final ScriptStore store;
+    private final ScriptUpdateController updater;
+    private final BackupTransferController transfers;
+    private final ScriptRemote remote;
+    private final ExecutorService network;
+    private final ModuleLog log;
+    private final Map<Activity, EditRequest> pendingEdits = new WeakHashMap<>();
+    private final Map<Activity, Dialog> onlineInstalls = new WeakHashMap<>();
+
+    ScriptManagerPage(NativeScriptUi ui, ScriptStore store, ScriptUpdateController updater,
+            BackupTransferController transfers, ScriptRemote remote, ExecutorService network, ModuleLog log) {
+        this.ui = ui;
+        this.store = store;
+        this.updater = updater;
+        this.transfers = transfers;
+        this.remote = remote;
+        this.network = network;
+        this.log = log;
+    }
+
+    void destroy(Activity activity) {
+        onlineInstalls.remove(activity);
+        pendingEdits.remove(activity);
+    }
+
+    private void scriptFailure(ScriptStore.Entry entry, String stage, Exception failure) {
+        log.failure(ModuleLog.Source.SCRIPT, entry == null ? "" : entry.id, stage,
+                entry == null ? "" : ModuleLog.scriptName(entry.script.name), failure);
+    }
+
+    private final class ManagerList {
+        final LinearLayout layout, header, checkAction, list;
+        final EditText search;
+        final ScriptRefreshLayout pull;
+        final ProgressBar progress;
+        final TextView updateStatus, updateHint;
+        final Button updateAll;
+        final View root;
+
+        ManagerList(ChromeSettingsPages.Page page, String hint, String addLabel,
+                Runnable add, Runnable check, Runnable updateAllAction) {
+            Activity activity = page.activity;
+            layout = ui.pageLayout(activity); Context context = layout.getContext();
+            NativeUi.focusPageOnAttach(layout);
+            // Keep Chrome's inset on the content, so the scroll track can reach the page edge.
+            layout.setPadding(0, NativeScriptUi.dp(context, 4), 0, 0);
+            header = new LinearLayout(context); header.setOrientation(LinearLayout.VERTICAL);
+            layout.addView(header, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout searchRow = ui.actions(header);
+            search = ui.material.inputNoAutofill(context); search.setHint(hint); search.setSingleLine(true);
+            search.setTextSize(16); search.setMinHeight(NativeScriptUi.dp(context, 48));
+            search.setPadding(NativeScriptUi.dp(context, 20), NativeScriptUi.dp(context, 10),
+                    NativeScriptUi.dp(context, 16), NativeScriptUi.dp(context, 10));
+            search.setBackgroundTintList(null);
+            search.setBackground(NativeUi.shape(context, NativeUi.groupSurface(context), 28));
+            LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(0, -2, 1);
+            searchParams.topMargin = NativeScriptUi.dp(context, 8);
+            searchParams.bottomMargin = NativeScriptUi.dp(context, 5);
+            searchRow.addView(search, searchParams);
+            ui.iconAction(searchRow, "+", addLabel, add);
+            search.setText(page.args.getString("query", ""));
+            pull = new ScriptRefreshLayout(context, NativeUi.accent(context));
+            layout.addView(pull, new LinearLayout.LayoutParams(-1, 0, 1));
+            LinearLayout scrollContent = new LinearLayout(context); scrollContent.setOrientation(LinearLayout.VERTICAL);
+            pull.scroll.addView(scrollContent);
+            // Updates scroll away with the scripts; search and add remain in the fixed header.
+            LinearLayout updateBar = ui.actions(scrollContent);
+            updateBar.setPadding(NativeScriptUi.dp(context, 12), NativeScriptUi.dp(context, 4),
+                    NativeScriptUi.dp(context, 4), NativeScriptUi.dp(context, 4));
+            updateBar.setBackground(NativeUi.shape(context, NativeUi.groupSurface(context), 20));
+            ((LinearLayout.LayoutParams) updateBar.getLayoutParams()).topMargin = NativeScriptUi.dp(context, 8);
+            progress = new ProgressBar(context);
+            progress.setIndeterminateTintList(NativeUi.enabledColors(NativeUi.accent(context)));
+            LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                    NativeScriptUi.dp(context, 20), NativeScriptUi.dp(context, 20));
+            progressParams.setMarginEnd(NativeScriptUi.dp(context, 10)); updateBar.addView(progress, progressParams);
+            checkAction = new LinearLayout(context); checkAction.setOrientation(LinearLayout.VERTICAL);
+            checkAction.setGravity(Gravity.CENTER_VERTICAL); checkAction.setMinimumHeight(NativeScriptUi.dp(context, 48));
+            updateBar.addView(checkAction, new LinearLayout.LayoutParams(0, -2, 1));
+            updateStatus = ui.text(checkAction, "", 14);
+            updateStatus.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            updateStatus.setMaxLines(2); updateStatus.setEllipsize(TextUtils.TruncateAt.END);
+            updateHint = ui.secondary(checkAction, "下拉或点击检查更新"); updateHint.setTextSize(12);
+            updateHint.setMaxLines(2); updateHint.setEllipsize(TextUtils.TruncateAt.END);
+            ui.selectable(checkAction); checkAction.setOnClickListener(v -> ui.attempt(context, check));
+            pull.onRefresh = check;
+            updateAll = ui.compactAction(updateBar, "更新", "一键更新", updateAllAction);
+            list = new LinearLayout(context); list.setOrientation(LinearLayout.VERTICAL);
+            scrollContent.addView(list, new LinearLayout.LayoutParams(-1, -2));
+            list.setPadding(0, NativeScriptUi.dp(context, 8), 0, NativeScriptUi.dp(context, 16));
+            root = NativeScriptUi.settingsFrame(context, layout, (left, right) -> {
+                header.setPadding(left, 0, right, 0);
+                scrollContent.setPadding(left, 0, right, 0);
+            });
+            search.addTextChangedListener(new TextWatcher() {
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                public void onTextChanged(CharSequence s, int start, int before, int count) { page.refresh.run(); }
+                public void afterTextChanged(Editable value) {}
+            });
+            page.saveState = () -> page.args.putString("query", search.getText().toString());
+        }
+    }
+
+    View buildManager(ChromeSettingsPages.Page page) {
+        updater.prepareForDisplay();
+        Activity activity = page.activity;
+        ManagerList view = new ManagerList(page, "搜索脚本名称", "添加脚本",
+                () -> addScriptOptions(activity), updater::checkUpdates, updater::installAllUpdates);
+        Context context = view.layout.getContext();
+        LinearLayout list = view.list;
+
+        final int[] filterMode = {Math.max(0, Math.min(2, page.args.getInt("script_filter", 0)))};
+        final String[] expandedId = {page.args.getString("script_expanded", "")};
+        HorizontalScrollView chipScroll = new HorizontalScrollView(context);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams chipScrollLp = new LinearLayout.LayoutParams(-1, -2);
+        chipScrollLp.topMargin = NativeScriptUi.dp(context, 2);
+        chipScrollLp.bottomMargin = NativeScriptUi.dp(context, 4);
+        view.header.addView(chipScroll, chipScrollLp);
+        LinearLayout chipRow = new LinearLayout(context);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipScroll.addView(chipRow, new ViewGroup.LayoutParams(-2, -2));
+        Button[] filterChips = new Button[3];
+        for (int i = 0; i < filterChips.length; i++) {
+            final int idx = i;
+            Button chip = ui.material.button(context, false);
+            chip.setTextSize(13);
+            chip.setMinHeight(NativeScriptUi.dp(context, 48)); chip.setMinimumHeight(NativeScriptUi.dp(context, 48));
+            chip.setPaddingRelative(NativeScriptUi.dp(context, 14), NativeScriptUi.dp(context, 8),
+                    NativeScriptUi.dp(context, 14), NativeScriptUi.dp(context, 8));
+            chip.setOnClickListener(v -> {
+                if (filterMode[0] == idx) return;
+                filterMode[0] = idx;
+                page.refresh.run();
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) cp.setMarginStart(NativeScriptUi.dp(context, 6));
+            chipRow.addView(chip, cp);
+            filterChips[i] = chip;
+        }
+        Runnable prevSave = page.saveState;
+        page.saveState = () -> {
+            if (prevSave != null) prevSave.run();
+            page.args.putInt("script_filter", filterMode[0]);
+            page.args.putString("script_expanded", expandedId[0] == null ? "" : expandedId[0]);
+        };
+
+        page.refresh = () -> {
+            boolean checkingNow = updater.isChecking();
+            boolean batchRunning = updater.isBatchRunning();
+            int availableCount = updater.availableCount();
+            view.pull.refreshing(checkingNow);
+            view.progress.setVisibility(checkingNow || batchRunning ? View.VISIBLE : View.GONE);
+            view.updateStatus.setText(updater.statusText());
+            view.updateHint.setText(updater.hintText());
+            view.checkAction.setEnabled(!batchRunning);
+            view.checkAction.setContentDescription(view.updateStatus.getText() + "，" + view.updateHint.getText());
+            view.updateAll.setEnabled(!checkingNow && !batchRunning && availableCount > 0);
+            view.updateAll.setText(batchRunning ? "更新中" : "一键更新");
+            view.updateAll.setContentDescription(batchRunning ? "正在批量更新脚本" : "一键更新全部 " + availableCount + " 个可用更新");
+
+            List<ScriptStore.Entry> allEntries = store.all();
+            int enabledCount = 0;
+            for (ScriptStore.Entry e : allEntries) if (e.enabled) enabledCount++;
+            String[] chipLabels = {
+                    "全部 " + allEntries.size(),
+                    "已启用 " + enabledCount,
+                    "可更新" + (availableCount > 0 ? " " + availableCount : "")
+            };
+            for (int i = 0; i < filterChips.length; i++) {
+                NativeUi.styleFilterChip(filterChips[i], i == filterMode[0], chipLabels[i]);
+            }
+
+            int scrollY = view.pull.scroll.getScrollY();
+            list.removeAllViews(); String query = view.search.getText().toString().toLowerCase(Locale.ROOT);
+            List<ScriptStore.Entry> visible = new ArrayList<>();
+            for (ScriptStore.Entry e : allEntries) {
+                ScriptUpdateController.UpdateState st = updater.stateFor(e);
+                boolean hasUpd = st != null && st.check != null && st.check.available();
+                if (filterMode[0] == 1 && !e.enabled) continue;
+                if (filterMode[0] == 2 && !hasUpd) continue;
+                if (!query.isEmpty()) {
+                    String author = String.join(" ", e.script.values("author")).toLowerCase(Locale.ROOT);
+                    if (!e.script.name.toLowerCase(Locale.ROOT).contains(query) && !author.contains(query)) continue;
+                }
+                visible.add(e);
+            }
+
+            int total = visible.size();
+            for (int idx = 0; idx < total; idx++) {
+                ScriptStore.Entry e = visible.get(idx);
+                UserScript script = e.script;
+                ScriptUpdateController.UpdateState state = updater.stateFor(e);
+                boolean available = state != null && state.check != null && state.check.available();
+                ScriptUpdateController.InstallState install = updater.installFor(e);
+                boolean installing = install != null && install.busy;
+                boolean isOpen = e.id.equals(expandedId[0]);
+
+                LinearLayout item = new LinearLayout(context);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setBackground(NativeUi.groupedItemShape(context, NativeUi.groupSurface(context), idx, total));
+                item.setClipToOutline(true);
+                LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(-1, -2);
+                itemLp.topMargin = NativeScriptUi.dp(context, idx == 0 ? 0 : 2);
+                list.addView(item, itemLp);
+
+                LinearLayout head = new LinearLayout(context);
+                head.setOrientation(LinearLayout.HORIZONTAL);
+                head.setGravity(Gravity.CENTER_VERTICAL);
+                head.setMinimumHeight(NativeScriptUi.dp(context, 64));
+                head.setPaddingRelative(NativeScriptUi.dp(context, 16), NativeScriptUi.dp(context, 12),
+                        NativeScriptUi.dp(context, 12), NativeScriptUi.dp(context, 12));
+                NativeUi.selectable(head, 0);
+                head.setOnClickListener(v -> {
+                    expandedId[0] = isOpen ? "" : e.id;
+                    page.refresh.run();
+                });
+                item.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+                ImageView icon = ui.scriptIcon(head, 32);
+                LinearLayout.LayoutParams iconLp = (LinearLayout.LayoutParams) icon.getLayoutParams();
+                iconLp.gravity = Gravity.CENTER_VERTICAL; iconLp.topMargin = 0;
+                ui.icons.bind(icon, script, e.sourceUrl);
+
+                LinearLayout labels = new LinearLayout(context);
+                labels.setOrientation(LinearLayout.VERTICAL);
+                head.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+
+                TextView titleView = ui.text(labels, script.name, 15);
+                titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                titleView.setPadding(0, 0, NativeScriptUi.dp(context, 8), 0);
+                titleView.setMaxLines(1); titleView.setEllipsize(TextUtils.TruncateAt.END);
+
+                String authorStr = script.values("author").isEmpty() ? "" : " · " + script.values("author").get(0);
+                String metaText = "v" + ui.version(script) + authorStr;
+                boolean highlightMeta = false;
+                if (install != null) { metaText = install.message; highlightMeta = true; }
+                else if (state != null && state.error != null) { metaText = "检查失败：" + state.error; }
+                else if (available) { metaText = "可更新至 " + state.check.version + authorStr; highlightMeta = true; }
+                TextView metaView = ui.secondary(labels, metaText);
+                metaView.setTextSize(12);
+                metaView.setPadding(0, NativeScriptUi.dp(context, 2), NativeScriptUi.dp(context, 8), 0);
+                metaView.setMaxLines(1); metaView.setEllipsize(TextUtils.TruncateAt.END);
+                if (highlightMeta) metaView.setTextColor(NativeUi.accent(context));
+
+                CompoundButton toggle = ui.material.toggle(context);
+                toggle.setMinHeight(NativeScriptUi.dp(context, 48)); toggle.setChecked(e.enabled);
+                toggle.setContentDescription("启用脚本 " + script.name);
+                toggle.setOnCheckedChangeListener((v, value) -> ui.attempt(context, () -> {
+                    store.enable(e.id, value);
+                    NativeUi.snackbar(view.root, (value ? "已启用" : "已停用") + "「" + script.name + "」，刷新网页后生效", null, null);
+                }));
+                head.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
+
+                if (isOpen) {
+                    LinearLayout drawer = new LinearLayout(context);
+                    drawer.setOrientation(LinearLayout.VERTICAL);
+                    drawer.setPadding(NativeScriptUi.dp(context, 14), 0,
+                            NativeScriptUi.dp(context, 14), NativeScriptUi.dp(context, 12));
+
+                    View insetDivider = new View(context);
+                    insetDivider.setBackgroundColor(NativeUi.divider(context));
+                    LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(-1, Math.max(1, NativeScriptUi.dp(context, 1)));
+                    divLp.setMarginStart(NativeScriptUi.dp(context, 2));
+                    divLp.setMarginEnd(NativeScriptUi.dp(context, 2));
+                    divLp.bottomMargin = NativeScriptUi.dp(context, 10);
+                    drawer.addView(insetDivider, divLp);
+
+                    if (!script.description.isEmpty()) {
+                        TextView desc = ui.secondary(drawer, script.description);
+                        desc.setTextSize(13);
+                        desc.setLineSpacing(0f, 1.35f);
+                        desc.setMaxLines(3); desc.setEllipsize(TextUtils.TruncateAt.END);
+                        desc.setPadding(NativeScriptUi.dp(context, 2), 0, NativeScriptUi.dp(context, 2), NativeScriptUi.dp(context, 8));
+                    }
+                    if (!script.limitations.isEmpty()) {
+                        TextView lim = ui.secondary(drawer, "暂不支持：" + String.join("、", script.limitations));
+                        lim.setTextSize(12);
+                        lim.setPadding(NativeScriptUi.dp(context, 2), 0, NativeScriptUi.dp(context, 2), NativeScriptUi.dp(context, 8));
+                    }
+
+                    LinearLayout btnRow = ui.actions(drawer);
+                    int gap = NativeScriptUi.dp(context, 2);
+                    int rowHeight = NativeScriptUi.dp(context, 48);
+                    ScriptRemote.Check offer = available ? state.check : null;
+                    Runnable installAction = () -> updater.installUpdate(e, offer);
+                    String updDesc = installing ? "更新中" : available ? "更新脚本" : "重装脚本";
+
+                    Button updBtn = ui.material.connectedIconButton(context, "更新", updDesc, 0, 4, available ? 1 : 0);
+                    updBtn.setEnabled(!installing);
+                    updBtn.setOnClickListener(v -> ui.attempt(context, installAction));
+                    LinearLayout.LayoutParams updLp = new LinearLayout.LayoutParams(0, rowHeight, 1);
+                    updLp.setMarginEnd(gap);
+                    btnRow.addView(updBtn, updLp);
+
+                    Button editBtn = ui.material.connectedIconButton(context, "编辑", "编辑脚本", 1, 4, 0);
+                    editBtn.setOnClickListener(v -> ui.attempt(context, () -> openEditor(activity, e, script.source)));
+                    LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(0, rowHeight, 1);
+                    editLp.setMarginEnd(gap);
+                    btnRow.addView(editBtn, editLp);
+
+                    Button detailBtn = ui.material.connectedIconButton(context, "详情", "脚本详情", 2, 4, 0);
+                    detailBtn.setOnClickListener(v -> ui.attempt(context, () -> {
+                        Bundle args = ChromeSettingsPages.args("detail"); args.putString("scriptId", e.id);
+                        ui.pages.open(activity, args);
+                    }));
+                    LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(0, rowHeight, 1);
+                    detailLp.setMarginEnd(gap);
+                    btnRow.addView(detailBtn, detailLp);
+
+                    Button delBtn = ui.material.connectedIconButton(context, "删除", "删除脚本", 3, 4, 2);
+                    delBtn.setOnClickListener(v -> ui.confirmDanger(activity, "删除脚本？",
+                            script.name + "\n已运行的页面需刷新后停止。", "删除", "取消", () -> {
+                                final String deletedId = e.id;
+                                final String deletedSource = script.source;
+                                final boolean wasEnabled = e.enabled;
+                                store.delete(deletedId); updater.forgetUpdate(deletedId);
+                                if (deletedId.equals(expandedId[0])) expandedId[0] = "";
+                                page.refresh.run();
+                                NativeUi.snackbar(view.root, "已删除「" + script.name + "」", "撤销", () -> ui.attempt(context, () -> {
+                                    store.save(deletedId, deletedSource, wasEnabled);
+                                    updater.updateSummary(); page.refresh.run();
+                                    NativeUi.snackbar(view.root, "已恢复「" + script.name + "」", null, null);
+                                }));
+                            }));
+                    btnRow.addView(delBtn, new LinearLayout.LayoutParams(0, rowHeight, 1));
+                    item.addView(drawer, new LinearLayout.LayoutParams(-1, -2));
+                }
+            }
+            if (total == 0) {
+                TextView empty = ui.secondary(list, allEntries.isEmpty()
+                        ? "暂无脚本。可以导入 .user.js，或新建后粘贴源码。"
+                        : "当前筛选条件下没有匹配的脚本");
+                empty.setTextSize(15);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(NativeScriptUi.dp(context, 16), NativeScriptUi.dp(context, 36),
+                        NativeScriptUi.dp(context, 16), NativeScriptUi.dp(context, 36));
+            }
+            view.pull.scroll.post(() -> view.pull.scroll.scrollTo(0, scrollY));
+        };
+        ui.updateObservers.add(new WeakReference<>(page));
+        page.refresh.run();
+        return view.root;
+    }
+
+    private void addScriptOptions(Activity activity) {
+        Dialog dialog = ui.dialog(activity, "添加脚本", false);
+        Context ctx = dialog.getContext();
+        LinearLayout layout = NativeUi.dialogContainer(ctx);
+        layout.addView(NativeUi.dialogTitle(ctx, "添加脚本", false), new LinearLayout.LayoutParams(-1, -2));
+        TextView subtitle = NativeUi.dialogBody(ctx, "选择新建或导入用户脚本的方式", false);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.topMargin = NativeScriptUi.dp(ctx, 4);
+        layout.addView(subtitle, subLp);
+
+        ScrollView scroll = NativeUi.boundedScroll(ctx, 0.56f);
+        LinearLayout choices = new LinearLayout(ctx);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(choices, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(-1, -2, 1);
+        listLp.topMargin = NativeScriptUi.dp(ctx, 14);
+        layout.addView(scroll, listLp);
+
+        scriptOption(choices, 0, 4, "添加", "新建脚本", "打开脚本编辑器从模板编写",
+                () -> { dialog.dismiss(); openEditor(activity, null, ""); });
+        scriptOption(choices, 1, 4, "链接", "从 URL 导入", "输入 .user.js 在线直链并预览安装",
+                () -> { dialog.dismiss(); importUrl(activity); });
+        scriptOption(choices, 2, 4, "文件", "从文件导入", "从设备存储选择本地脚本文件",
+                () -> { dialog.dismiss(); transfers.selectFile(activity, BackupTransferController.IMPORT_SCRIPT); });
+        scriptOption(choices, 3, 4, "搜索", "浏览 Greasy Fork", "在 Chrome 中搜索并直接点击安装", () -> {
+            dialog.dismiss();
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://greasyfork.org/zh-CN"))
+                    .setPackage(ProbePolicy.PACKAGE));
+        });
+
+        LinearLayout footer = ui.actions(layout);
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        ((LinearLayout.LayoutParams) footer.getLayoutParams()).topMargin = NativeScriptUi.dp(ctx, 18);
+        Button cancel = ui.material.tonalButton(ctx);
+        cancel.setText("取消");
+        cancel.setOnClickListener(view -> dialog.dismiss());
+        footer.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
+
+        NativeUi.focusPageOnAttach(layout);
+        NativeUi.presentDialog(activity, dialog, layout, 400);
+    }
+
+    private void scriptOption(LinearLayout parent, int index, int total,
+            String iconName, String label, String detail, Runnable action) {
+        Context ctx = parent.getContext();
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(NativeScriptUi.dp(ctx, 56));
+        row.setPaddingRelative(NativeScriptUi.dp(ctx, 16), NativeScriptUi.dp(ctx, 12),
+                NativeScriptUi.dp(ctx, 16), NativeScriptUi.dp(ctx, 12));
+        row.setBackground(NativeUi.groupedItemShape(ctx, NativeUi.groupSurface(ctx), index, total));
+        row.setClipToOutline(true);
+        NativeUi.selectable(row, 0);
+        row.setFocusable(true);
+        row.setContentDescription(label + "，" + detail);
+
+        ImageView iconView = new ImageView(ctx);
+        ChromeUiIcon icon = new ChromeUiIcon(ctx, iconName);
+        icon.setTint(NativeUi.accent(ctx));
+        iconView.setImageDrawable(icon);
+        iconView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
+                NativeScriptUi.dp(ctx, 22), NativeScriptUi.dp(ctx, 22));
+        iconLp.setMarginEnd(NativeScriptUi.dp(ctx, 14));
+        row.addView(iconView, iconLp);
+
+        LinearLayout copy = new LinearLayout(ctx);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = new TextView(ctx);
+        titleView.setText(label);
+        titleView.setTextSize(15);
+        titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleView.setTextColor(NativeUi.color(ctx, android.R.attr.textColorPrimary));
+        copy.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView detailView = new TextView(ctx);
+        detailView.setText(detail);
+        detailView.setTextSize(12);
+        detailView.setTextColor(NativeUi.color(ctx, android.R.attr.textColorSecondary));
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-1, -2);
+        detailLp.topMargin = NativeScriptUi.dp(ctx, 2);
+        copy.addView(detailView, detailLp);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+
+        row.setOnClickListener(view -> ui.attempt(ctx, action));
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+        if (index > 0) rowLp.topMargin = NativeScriptUi.dp(ctx, 2);
+        parent.addView(row, rowLp);
+    }
+
+    private void importUrl(Activity activity) {
+        Dialog dialog = ui.dialog(activity, "从 URL 导入", false);
+        dialog.setCanceledOnTouchOutside(false);
+        Context ctx = dialog.getContext();
+        LinearLayout layout = NativeUi.dialogContainer(ctx);
+        layout.addView(NativeUi.dialogTitle(ctx, "从 URL 导入", false), new LinearLayout.LayoutParams(-1, -2));
+        TextView hint = NativeUi.dialogBody(ctx, "输入用户脚本的在线直链，下载并预览后再安装", false);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
+        hintLp.topMargin = NativeScriptUi.dp(ctx, 4);
+        layout.addView(hint, hintLp);
+
+        final NativeUi.OutlinedField[] fieldRef = new NativeUi.OutlinedField[1];
+        NativeUi.OutlinedField urlField = ui.material.outlinedField(
+                ctx, "脚本链接（必填）", "https://…/script.user.js", "支持 HTTPS / HTTP 的 .user.js 直链",
+                true, "粘贴", () -> NativeUi.pasteToField(activity, fieldRef[0], false));
+        fieldRef[0] = urlField;
+        EditText url = urlField.input;
+        layout.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        url.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        url.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(-1, -2);
+        inputLp.topMargin = NativeScriptUi.dp(ctx, 16);
+        layout.addView(urlField.root, inputLp);
+
+        Runnable submit = () -> {
+            try {
+                String address = ScriptRemote.url(url.getText().toString().trim());
+                ui.hideKeyboard(url);
+                dialog.dismiss();
+                downloadOnline(activity, address);
+            } catch (IllegalArgumentException failure) {
+                urlField.setError(failure.getMessage());
+                url.requestFocus();
+            }
+        };
+        url.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { submit.run(); return true; }
+            return false;
+        });
+
+        LinearLayout actions = ui.actions(layout);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        ((LinearLayout.LayoutParams) actions.getLayoutParams()).topMargin = NativeScriptUi.dp(ctx, 20);
+        Button cancel = ui.material.tonalButton(ctx); cancel.setText("取消");
+        cancel.setOnClickListener(v -> { ui.hideKeyboard(url); dialog.dismiss(); });
+        actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
+        Button download = ui.material.button(ctx, true); download.setText("下载");
+        download.setOnClickListener(v -> submit.run());
+        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(-2, -2);
+        dlLp.setMarginStart(NativeScriptUi.dp(ctx, 8));
+        actions.addView(download, dlLp);
+        dialog.getWindow().getDecorView().setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        NativeUi.focusPageOnAttach(layout);
+        NativeUi.presentDialog(activity, dialog, layout, 420);
+    }
+
+    /** New URL imports retain an M3 install preview, separate from one-tap updates. */
+    void downloadOnline(Activity activity, String address) {
+        Dialog existing = onlineInstalls.get(activity);
+        if (existing != null && existing.isShowing()) return;
+        Dialog progress = ui.dialog(activity, "下载脚本", false);
+        progress.setCanceledOnTouchOutside(false);
+        Context pCtx = progress.getContext();
+        LinearLayout pLayout = NativeUi.dialogContainer(pCtx);
+
+        LinearLayout header = new LinearLayout(pCtx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ProgressBar spinner = new android.widget.ProgressBar(pCtx);
+        spinner.setIndeterminate(true);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(NativeUi.accent(pCtx)));
+        spinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams spinLp = new LinearLayout.LayoutParams(
+                NativeScriptUi.dp(pCtx, 28), NativeScriptUi.dp(pCtx, 28));
+        spinLp.setMarginEnd(NativeScriptUi.dp(pCtx, 16));
+        header.addView(spinner, spinLp);
+
+        LinearLayout headerCopy = new LinearLayout(pCtx);
+        headerCopy.setOrientation(LinearLayout.VERTICAL);
+        headerCopy.addView(NativeUi.dialogTitle(pCtx, "正在下载脚本…", false),
+                new LinearLayout.LayoutParams(-1, -2));
+        String host = java.net.URI.create(address).getHost();
+        TextView hostView = NativeUi.dialogBody(pCtx, host == null ? address : host, false);
+        hostView.setMaxLines(1);
+        hostView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(-1, -2);
+        hostLp.topMargin = NativeScriptUi.dp(pCtx, 2);
+        headerCopy.addView(hostView, hostLp);
+        header.addView(headerCopy, new LinearLayout.LayoutParams(0, -2, 1));
+        pLayout.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout pActions = ui.actions(pLayout);
+        pActions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        ((LinearLayout.LayoutParams) pActions.getLayoutParams()).topMargin = NativeScriptUi.dp(pCtx, 20);
+        Button cancelDownload = ui.material.tonalButton(pCtx);
+        cancelDownload.setText("取消");
+        cancelDownload.setOnClickListener(v -> progress.dismiss());
+        pActions.addView(cancelDownload, new LinearLayout.LayoutParams(-2, -2));
+        NativeUi.presentDialog(activity, progress, pLayout, 380);
+
+        Future<?> task = network.submit(() -> {
+            try {
+                UserScript parsed = remote.download(address);
+                ui.main.post(() -> {
+                    if (!progress.isShowing() || !ui.alive(activity)) return;
+                    progress.dismiss();
+                    ScriptStore.Entry previous = store.duplicate(parsed, null);
+                    Dialog preview = showInstallPreview(activity, parsed, previous, address);
+                    if (preview != null) {
+                        onlineInstalls.put(activity, preview);
+                        preview.setOnDismissListener(ignored -> onlineInstalls.remove(activity, preview));
+                    }
+                });
+            } catch (Exception failure) {
+                ui.main.post(() -> {
+                    if (!progress.isShowing() || !ui.alive(activity)) return;
+                    log.remoteFailure(ModuleLog.Source.SCRIPT, "在线脚本下载失败", address, failure);
+                    progress.dismiss(); ui.fileError(activity, "下载失败", ScriptUpdateController.networkError(failure));
+                });
+            }
+        });
+        onlineInstalls.put(activity, progress);
+        progress.setOnDismissListener(dialog -> {
+            task.cancel(true); onlineInstalls.remove(activity, progress);
+        });
+    }
+
+    private Dialog showInstallPreview(Activity activity, UserScript parsed, ScriptStore.Entry previous, String address) {
+        if (!ui.alive(activity)) return null;
+        boolean isUpdate = previous != null;
+        String heading = isUpdate ? "更新用户脚本" : "安装用户脚本";
+        Dialog dialog = ui.dialog(activity, heading, false);
+        dialog.setCanceledOnTouchOutside(false);
+        Context ctx = dialog.getContext();
+        LinearLayout layout = NativeUi.dialogContainer(ctx);
+
+        layout.addView(NativeUi.dialogTitle(ctx, heading, false), new LinearLayout.LayoutParams(-1, -2));
+
+        ScrollView scroll = NativeUi.boundedScroll(ctx, 0.56f);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, -2, 1);
+        scrollLp.topMargin = NativeScriptUi.dp(ctx, 14);
+        layout.addView(scroll, scrollLp);
+
+        // 1. Script Identity Card
+        LinearLayout hero = new LinearLayout(ctx);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setBackground(NativeUi.shape(ctx, NativeUi.groupSurface(ctx), 16));
+        hero.setPaddingRelative(NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 14),
+                NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 14));
+        LinearLayout heroTop = new LinearLayout(ctx);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = ui.scriptIcon(heroTop, 40);
+        ui.icons.bind(icon, parsed, address);
+        LinearLayout heroCopy = new LinearLayout(ctx);
+        heroCopy.setOrientation(LinearLayout.VERTICAL);
+        TextView nameView = new TextView(ctx);
+        nameView.setText(parsed.name);
+        nameView.setTextSize(16);
+        nameView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        nameView.setTextColor(NativeUi.color(ctx, android.R.attr.textColorPrimary));
+        nameView.setMaxLines(2);
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        heroCopy.addView(nameView, new LinearLayout.LayoutParams(-1, -2));
+
+        String verText = isUpdate
+                ? ui.version(previous.script) + " → " + ui.version(parsed)
+                : ui.version(parsed);
+        String host = java.net.URI.create(address).getHost();
+        String author = String.join("、", parsed.values("author"));
+        String metaLine = verText + (host != null && !host.isEmpty() ? " · " + host : "");
+        if (!author.isEmpty()) metaLine += " · " + author;
+        TextView metaView = new TextView(ctx);
+        metaView.setText(metaLine);
+        metaView.setTextSize(12);
+        metaView.setTextColor(NativeUi.color(ctx, android.R.attr.textColorSecondary));
+        metaView.setMaxLines(2);
+        metaView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
+        metaLp.topMargin = NativeScriptUi.dp(ctx, 3);
+        heroCopy.addView(metaView, metaLp);
+        heroTop.addView(heroCopy, new LinearLayout.LayoutParams(0, -2, 1));
+        hero.addView(heroTop, new LinearLayout.LayoutParams(-1, -2));
+
+        if (!parsed.description.isEmpty()) {
+            TextView desc = new TextView(ctx);
+            desc.setText(parsed.description);
+            desc.setTextSize(13);
+            desc.setLineSpacing(0f, 1.35f);
+            desc.setTextColor(NativeUi.color(ctx, android.R.attr.textColorSecondary));
+            LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(-1, -2);
+            descLp.topMargin = NativeScriptUi.dp(ctx, 10);
+            hero.addView(desc, descLp);
+        }
+        body.addView(hero, new LinearLayout.LayoutParams(-1, -2));
+
+        // 2. Semantic Banners (limitations warning / update retention note)
+        if (!parsed.limitations.isEmpty()) {
+            TextView warn = new TextView(ctx);
+            warn.setText("暂不支持（安装后不会执行）：" + String.join("、", parsed.limitations));
+            warn.setTextSize(13);
+            warn.setLineSpacing(0f, 1.35f);
+            warn.setTextColor(NativeUi.warning(ctx));
+            warn.setBackground(NativeUi.shape(ctx, NativeUi.warningContainer(ctx), 14));
+            warn.setPaddingRelative(NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 10),
+                    NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 10));
+            LinearLayout.LayoutParams warnLp = new LinearLayout.LayoutParams(-1, -2);
+            warnLp.topMargin = NativeScriptUi.dp(ctx, 10);
+            body.addView(warn, warnLp);
+        }
+        if (isUpdate) {
+            TextView info = new TextView(ctx);
+            info.setText("覆盖更新：将替换脚本源码，保留已保存的脚本数据、启用状态和网站规则。");
+            info.setTextSize(12);
+            info.setLineSpacing(0f, 1.35f);
+            info.setTextColor(NativeUi.color(ctx, android.R.attr.textColorSecondary));
+            info.setBackground(NativeUi.shape(ctx, NativeUi.surfaceHighest(ctx), 14));
+            info.setPaddingRelative(NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 10),
+                    NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 10));
+            LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(-1, -2);
+            infoLp.topMargin = NativeScriptUi.dp(ctx, 10);
+            body.addView(info, infoLp);
+        }
+
+        // 3. Structured Scope & Permissions Card
+        LinearLayout detailsCard = new LinearLayout(ctx);
+        detailsCard.setOrientation(LinearLayout.VERTICAL);
+        detailsCard.setBackground(NativeUi.shape(ctx, NativeUi.groupSurface(ctx), 16));
+        detailsCard.setPaddingRelative(NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 12),
+                NativeScriptUi.dp(ctx, 14), NativeScriptUi.dp(ctx, 12));
+        LinearLayout.LayoutParams detailsLp = new LinearLayout.LayoutParams(-1, -2);
+        detailsLp.topMargin = NativeScriptUi.dp(ctx, 10);
+
+        List<String> matches = new ArrayList<>();
+        matches.addAll(parsed.values("match"));
+        matches.addAll(parsed.values("include"));
+        addPreviewField(detailsCard, "匹配范围（" + matches.size() + "）",
+                matches.isEmpty() ? "无" : String.join("\n", matches), matches.size() > 4 ? 4 : Integer.MAX_VALUE);
+
+        List<String> grants = parsed.values("grant");
+        boolean noSpecialGrant = grants.isEmpty() || (grants.size() == 1 && "none".equals(grants.get(0)));
+        addPreviewField(detailsCard, "脚本权限",
+                noSpecialGrant ? "无特殊权限（沙箱隔离）" : String.join("、", grants), Integer.MAX_VALUE);
+
+        if (!parsed.values("connect").isEmpty()) {
+            addPreviewField(detailsCard, "网络主机（@connect）",
+                    String.join("、", parsed.values("connect")), Integer.MAX_VALUE);
+        }
+        int reqCount = parsed.values("require").size();
+        int resCount = parsed.values("resource").size();
+        if (reqCount > 0 || resCount > 0) {
+            addPreviewField(detailsCard, "外部依赖与资源",
+                    "外部依赖 " + reqCount + " 项 · 资源 " + resCount + " 项", Integer.MAX_VALUE);
+        }
+        body.addView(detailsCard, detailsLp);
+
+        // 4. M3 Dialog Action Row
+        LinearLayout actions = ui.actions(layout);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        ((LinearLayout.LayoutParams) actions.getLayoutParams()).topMargin = NativeScriptUi.dp(ctx, 20);
+        Button cancel = ui.material.tonalButton(ctx);
+        cancel.setText("取消");
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
+
+        Button confirm = ui.material.button(ctx, true);
+        boolean hasLimits = !parsed.limitations.isEmpty();
+        confirm.setText(isUpdate ? (hasLimits ? "仍然更新" : "更新") : (hasLimits ? "仍然安装" : "安装"));
+        confirm.setOnClickListener(v -> {
+            dialog.dismiss();
+            String id;
+            try {
+                id = store.installOnline(previous, parsed.source, address);
+            } catch (Exception failure) {
+                log.remoteFailure(ModuleLog.Source.SCRIPT, "在线脚本安装失败", address, failure);
+                ui.fileError(activity, "安装失败", failure.getMessage());
+                return;
+            }
+            updater.forget(id);
+            ui.notifyUpdates();
+            ui.toast(activity, "已保存，刷新网页后生效");
+        });
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(-2, -2);
+        okLp.setMarginStart(NativeScriptUi.dp(ctx, 8));
+        actions.addView(confirm, okLp);
+
+        NativeUi.focusPageOnAttach(layout);
+        NativeUi.presentDialog(activity, dialog, layout, 440);
+        return dialog;
+    }
+
+    private void addPreviewField(LinearLayout parent, String label, String value, int collapsedLines) {
+        Context ctx = parent.getContext();
+        boolean first = parent.getChildCount() == 0;
+        TextView title = new TextView(ctx);
+        title.setText(label);
+        title.setTextSize(12);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setTextColor(NativeUi.color(ctx, android.R.attr.textColorSecondary));
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
+        if (!first) titleLp.topMargin = NativeScriptUi.dp(ctx, 10);
+        parent.addView(title, titleLp);
+
+        TextView text = new TextView(ctx);
+        text.setText(value);
+        text.setTextSize(13);
+        text.setLineSpacing(0f, 1.35f);
+        text.setTextColor(NativeUi.color(ctx, android.R.attr.textColorPrimary));
+        if (collapsedLines < Integer.MAX_VALUE) {
+            text.setMaxLines(collapsedLines);
+            text.setEllipsize(TextUtils.TruncateAt.END);
+            text.setOnClickListener(v -> {
+                boolean expanded = text.getMaxLines() != collapsedLines;
+                text.setMaxLines(expanded ? collapsedLines : Integer.MAX_VALUE);
+                text.setEllipsize(expanded ? TextUtils.TruncateAt.END : null);
+            });
+        }
+        LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(-1, -2);
+        valLp.topMargin = NativeScriptUi.dp(ctx, 2);
+        parent.addView(text, valLp);
+    }
+
+    void openEditor(Activity activity, ScriptStore.Entry original, String source) {
+        try {
+            ScriptDraft draft = ScriptDraft.create(activity, source);
+            android.os.Binder bridge = ScriptEditorBridge.create(activity, draft.contentFile());
+            Bundle bridgeBundle = new Bundle();
+            bridgeBundle.putBinder(ScriptEditorActivity.EXTRA_BRIDGE_KEY, bridge);
+            Intent intent = new Intent()
+                    .setClassName(BuildConfig.APPLICATION_ID, ScriptEditorActivity.class.getName())
+                    .putExtra(ScriptEditorActivity.EXTRA_BRIDGE_BUNDLE, bridgeBundle)
+                    .putExtra(ScriptEditorActivity.EXTRA_TOKEN, draft.token)
+                    .putExtra(ScriptEditorActivity.EXTRA_TITLE, original != null ? original.script.name : "安装脚本")
+                    .putExtra(ScriptEditorActivity.EXTRA_DARK, NativeUi.dark(activity));
+            pendingEdits.put(activity, new EditRequest(draft, original, bridge));
+            try {
+                activity.startActivityForResult(intent, EDIT_SCRIPT);
+                return;
+            } catch (RuntimeException unavailable) {
+                pendingEdits.remove(activity);
+                // Fall back seamlessly to the in-process editor if the standalone Activity cannot start.
+            }
+            Bundle args = ChromeSettingsPages.args("editor");
+            args.putString("draft", draft.token);
+            if (original != null) args.putString("scriptId", original.id);
+            ui.pages.open(activity, args);
+        } catch (Exception failure) {
+            scriptFailure(original, "打开脚本编辑器失败", failure);
+            ui.fileError(activity, "无法打开编辑器", failure.getMessage());
+        }
+    }
+
+    boolean handleEditResult(Activity activity, int request, int result, Intent data) {
+        if (request != EDIT_SCRIPT) return false;
+        EditRequest pending = pendingEdits.remove(activity);
+        if (pending == null) return false;
+        if (result != Activity.RESULT_OK) {
+            pending.draft.delete();
+            return true;
+        }
+        if (data == null || !pending.draft.token.equals(data.getStringExtra(ScriptEditorActivity.EXTRA_TOKEN))) {
+            pending.draft.delete();
+            ui.fileError(activity, "保存失败", "编辑器回传校验失败");
+            return true;
+        }
+        try {
+            String inline = data.getStringExtra(ScriptEditorActivity.RESULT_SAVED_INLINE);
+            String content = inline != null ? inline : pending.draft.read();
+            commitEditedScript(activity, pending.original, content, () -> {
+                pending.draft.delete();
+                ui.toast(activity, "已保存，刷新网页后生效");
+                ui.notifyUpdates();
+            }, message -> {
+                pending.draft.delete();
+                ui.fileError(activity, "保存失败", message);
+            });
+        } catch (Exception failure) {
+            pending.draft.delete();
+            scriptFailure(pending.original, "读取编辑器保存内容失败", failure);
+            ui.fileError(activity, "保存失败", failure.getMessage());
+        }
+        return true;
+    }
+
+    private void commitEditedScript(Activity activity, ScriptStore.Entry original, String content,
+            Runnable onSaved, Consumer<String> onError) {
+        try {
+            UserScript parsed = UserScript.parse(content);
+            ScriptStore.Entry duplicate = store.duplicate(parsed, original == null ? null : original.id);
+            Runnable save = () -> {
+                try {
+                    String id = original == null ? (duplicate == null ? null : duplicate.id) : original.id;
+                    boolean enabled = original != null ? original.enabled : duplicate == null || duplicate.enabled;
+                    store.save(id, content, enabled);
+                } catch (Exception failure) {
+                    scriptFailure(original == null ? duplicate : original, "脚本保存失败", failure);
+                    onError.accept(failure.getMessage());
+                    return;
+                }
+                onSaved.run();
+            };
+            if (original != null && duplicate != null) throw new IllegalArgumentException("存在同名脚本，请使用不同名称或命名空间");
+            String warning = duplicate == null ? "" : "将更新已有脚本「" + duplicate.script.name + "」。\n"
+                    + "版本：" + ui.version(duplicate.script) + " → " + ui.version(parsed) + "\n"
+                    + "保留原来的启用状态和本站设置。\n";
+            if (!parsed.limitations.isEmpty()) warning += "本版暂不支持以下声明，保存后不会执行：\n" + String.join("、", parsed.limitations);
+            if (!warning.isEmpty()) ui.confirm(activity, "保存脚本", warning, "保存", "取消", save);
+            else save.run();
+        } catch (Exception failure) {
+            scriptFailure(original, "脚本保存前校验失败", failure);
+            onError.accept(failure.getMessage());
+        }
+    }
+
+    View buildFallbackEditor(ChromeSettingsPages.Page page) throws Exception {
+        Activity activity = page.activity;
+        ScriptStore.Entry original = page.args.containsKey("scriptId") ? store.find(page.args.getString("scriptId")) : null;
+        if (page.args.containsKey("scriptId") && original == null) throw new IllegalStateException("脚本已不存在，请返回列表");
+        ScriptDraft draft = new ScriptDraft(activity, page.args.getString("draft"));
+        String source = draft.original();
+        LinearLayout layout = ui.pageLayout(activity); Context context = layout.getContext();
+        ui.text(layout, "支持 @match / @include / @exclude / @run-at（含 document-start 与跨源框架）。", 13);
+        ScriptEditorBuffer buffer = new ScriptEditorBuffer(draft.read());
+        int[] part = {Math.max(0, Math.min(page.args.getInt("part", 0), buffer.count() - 1))};
+        EditText code = ui.material.input(context); code.setText(buffer.page(part[0])); code.setHint("粘贴完整 .user.js 源码（含元数据块）");
+        // Source is already retained in ScriptDraft; never also parcel the full Editable.
+        code.setSaveEnabled(false); code.setFreezesText(false);
+        code.setGravity(Gravity.TOP | Gravity.START); code.setTypeface(Typeface.MONOSPACE); code.setTextSize(13);
+        code.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (buffer.count() > 1) {
+            TextView position = ui.secondary(layout, "");
+            LinearLayout navigation = ui.actions(layout);
+            Runnable retain = () -> buffer.replace(part[0], code.getText().toString());
+            Runnable show = () -> {
+                code.setText(buffer.page(part[0])); code.setSelection(0);
+                position.setText("源码片段 " + (part[0] + 1) + " / " + buffer.count() + " · 保存时保留完整脚本");
+            };
+            ui.button(navigation, "上一段", () -> { if (part[0] > 0) { retain.run(); part[0]--; show.run(); } });
+            ui.button(navigation, "下一段", () -> { if (part[0] + 1 < buffer.count()) { retain.run(); part[0]++; show.run(); } });
+            show.run();
+        }
+        layout.addView(code, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView error = ui.text(layout, "", 13);
+        int cursor = Math.min(page.args.getInt("cursor", 0), code.length());
+        code.setSelection(cursor);
+        page.saveState = () -> {
+            if (page.leaving) return;
+            try {
+                buffer.replace(part[0], code.getText().toString()); draft.write(buffer.source());
+                page.args.putInt("part", part[0]); page.args.putInt("cursor", code.getSelectionStart());
+            } catch (Exception failure) {
+                scriptFailure(original, "脚本草稿保存失败", failure);
+                error.setText("草稿保存失败：" + failure.getMessage());
+            }
+        };
+        LinearLayout editorActions = ui.actions(layout);
+        ui.button(editorActions, "保存", true, () -> {
+            buffer.replace(part[0], code.getText().toString());
+            commitEditedScript(activity, original, buffer.source(), () -> {
+                draft.delete(); page.finish(); ui.toast(context, "已保存，刷新网页后生效");
+            }, error::setText);
+        });
+        page.close = () -> {
+            buffer.replace(part[0], code.getText().toString());
+            if (buffer.source().equals(source)) { draft.delete(); page.finish(); return; }
+            ui.confirmDanger(activity, "放弃未保存的修改？", "", "放弃", "继续编辑", () -> { draft.delete(); page.finish(); });
+        };
+        ui.button(editorActions, "取消", () -> page.close.run());
+        return layout;
+    }
+}

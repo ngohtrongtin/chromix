@@ -1,0 +1,253 @@
+package io.github.chromix;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.util.EnumSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Manages SAF document import/export, backup creation/restore, and log export. */
+final class BackupTransferController {
+    static final int IMPORT_SCRIPT = 28741;
+    static final int EXPORT = 28742;
+    static final int IMPORT_BACKUP = 28743;
+
+    private record ExportPayload(byte[] bytes, File tempFile) {
+        void cleanup() { if (tempFile != null) tempFile.delete(); }
+    }
+
+    private record ImportRequest(int code, EnumSet<BackupArchive.Part> selected) {}
+
+    private final NativeScriptUi ui;
+    private final ScriptStore store;
+    private final AdBlockService adblock;
+    private final ModuleLog log;
+    private final ExecutorService files = Executors.newSingleThreadExecutor(ReloadWorkers.named("Script-files"));
+    private final Map<Activity, ExportPayload> exports = new WeakHashMap<>();
+    private final Map<Activity, ImportRequest> imports = new WeakHashMap<>();
+    private int fileJobs;
+
+    BackupTransferController(NativeScriptUi ui, ScriptStore store, AdBlockService adblock, ModuleLog log) {
+        this.ui = ui;
+        this.store = store;
+        this.adblock = adblock;
+        this.log = log;
+    }
+
+    boolean isBusy() {
+        return fileJobs != 0 || !exports.isEmpty() || !imports.isEmpty();
+    }
+
+    void runFile(Runnable action) {
+        fileJobs++;
+        files.execute(() -> {
+            try { action.run(); }
+            finally { ui.main.post(() -> fileJobs--); }
+        });
+    }
+
+    void close() {
+        files.shutdownNow();
+    }
+
+    void destroy(Activity activity) {
+        ExportPayload pendingExport = exports.remove(activity);
+        if (pendingExport != null) pendingExport.cleanup();
+        imports.remove(activity);
+    }
+
+    void startBackupExport(Activity activity, EnumSet<BackupArchive.Part> selected) {
+        ui.toast(activity, "正在准备备份…");
+        runFile(() -> {
+            File temp = null;
+            try {
+                temp = File.createTempFile("chromix-backup-", ".zip", activity.getCacheDir());
+                store.backupToFile(selected, temp);
+                File ready = temp;
+                temp = null;
+                ui.main.post(() -> {
+                    if (!ui.alive(activity)) { ready.delete(); return; }
+                    ui.attempt(activity, () -> exportFile(activity, ready, BackupPage.exportFileName(), "application/zip"));
+                });
+            } catch (Exception failure) {
+                if (temp != null) temp.delete();
+                ui.main.post(() -> {
+                    if (ui.alive(activity)) ui.fileError(activity, "导出失败", failure.getMessage());
+                });
+            }
+        });
+    }
+
+    void exportModuleLog(Activity activity) {
+        try {
+            String chromeVersion = "未知";
+            try { chromeVersion = activity.getPackageManager().getPackageInfo(ProbePolicy.PACKAGE, 0).versionName; }
+            catch (Exception ignored) { }
+            String header = "Module: " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
+                    + " | Chrome: " + chromeVersion
+                    + " | Android: " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")\n"
+                    + "Runtime: " + HookStatus.runtime() + "\n"
+                    + "Native DevTools: " + NativeDevToolsBridge.status();
+            String content = log.exportLog(header);
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new java.util.Date());
+            export(activity, content, "chrome-userscripts-" + stamp + ".log", "text/plain");
+        } catch (Exception failure) {
+            ui.fileError(activity, "导出日志失败", failure.getMessage());
+        }
+    }
+
+    void export(Activity activity, String text, String name, String mime) {
+        export(activity, text.getBytes(StandardCharsets.UTF_8), name, mime);
+    }
+
+    private void export(Activity activity, byte[] bytes, String name, String mime) {
+        ExportPayload previous = exports.put(activity, new ExportPayload(bytes, null));
+        if (previous != null) previous.cleanup();
+        try {
+            activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name), EXPORT);
+        } catch (RuntimeException failure) {
+            exports.remove(activity);
+            throw failure;
+        }
+    }
+
+    private void exportFile(Activity activity, File tempFile, String name, String mime) {
+        ExportPayload previous = exports.put(activity, new ExportPayload(null, tempFile));
+        if (previous != null) previous.cleanup();
+        try {
+            activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name), EXPORT);
+        } catch (RuntimeException failure) {
+            ExportPayload removed = exports.remove(activity);
+            if (removed != null) removed.cleanup();
+            throw failure;
+        }
+    }
+
+    void selectFile(Activity activity, int request) {
+        imports.put(activity, new ImportRequest(request, EnumSet.noneOf(BackupArchive.Part.class)));
+        try {
+            activity.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false), request);
+        } catch (RuntimeException failure) {
+            imports.remove(activity);
+            if (request == IMPORT_SCRIPT) {
+                log.failure(ModuleLog.Source.SCRIPT, "", "打开脚本文件选择器失败", "", failure);
+            }
+            throw failure;
+        }
+    }
+
+    boolean handleActivityResult(Activity activity, int request, int result, Intent data) {
+        if (request != IMPORT_SCRIPT && request != IMPORT_BACKUP && request != EXPORT) return false;
+        ImportRequest pending = imports.get(activity);
+        if (request != EXPORT) {
+            if (pending == null || pending.code != request) return false;
+            imports.remove(activity);
+        }
+        ExportPayload output = request == EXPORT ? exports.remove(activity) : null;
+        if (request == EXPORT && output == null) return false;
+        if (result != Activity.RESULT_OK) {
+            if (output != null) output.cleanup();
+            return true;
+        }
+        android.util.Log.i(ProbePolicy.LOG_TAG, "US_FILE_RESULT request=" + request
+                + " data=" + (data != null && data.getData() != null)
+                + " clips=" + (data == null || data.getClipData() == null ? 0 : data.getClipData().getItemCount()));
+        Uri uri;
+        try { uri = DocumentResult.singleUri(data); }
+        catch (IllegalArgumentException failure) {
+            if (output != null) output.cleanup();
+            if (request == IMPORT_SCRIPT) log.failure(ModuleLog.Source.SCRIPT, "", "脚本文件导入失败", "", failure);
+            ui.fileError(activity, "文件操作失败", failure.getMessage());
+            return true;
+        }
+        WeakReference<Activity> owner = new WeakReference<>(activity);
+        Context context = activity.getApplicationContext();
+        runFile(() -> {
+            try {
+                if (request == EXPORT) {
+                    try (OutputStream stream = context.getContentResolver().openOutputStream(uri, "wt")) {
+                        if (stream == null) throw new IllegalArgumentException("无法写入文件");
+                        if (output.tempFile != null) {
+                            try (InputStream in = new FileInputStream(output.tempFile)) {
+                                byte[] buf = new byte[8192];
+                                int read;
+                                while ((read = in.read(buf)) != -1) stream.write(buf, 0, read);
+                            }
+                        } else {
+                            stream.write(output.bytes);
+                        }
+                    } finally {
+                        output.cleanup();
+                    }
+                    ui.main.post(() -> ui.toast(context, "已导出"));
+                } else {
+                    String source;
+                    ScriptStore.BackupPreview preview;
+                    try (InputStream stream = context.getContentResolver().openInputStream(uri)) {
+                        if (request == IMPORT_BACKUP) {
+                            preview = ScriptStore.inspectBackup(stream);
+                            source = null;
+                        } else {
+                            source = ScriptFile.read(stream, UserScript.MAX_BYTES);
+                            ScriptFile.script(source);
+                            preview = null;
+                        }
+                    }
+                    ui.main.post(() -> {
+                        Activity target = owner.get();
+                        if (target == null || !ui.alive(target)) return;
+                        ui.attempt(target, () -> {
+                            if (preview != null) {
+                                BackupPage.showRestoreDialog(target, ui.dialog(target, "恢复数据备份", false), ui.material, preview, (chosenParts, mode) -> {
+                                    ui.toast(target, mode == ScriptStore.RestoreMode.MERGE ? "正在合并恢复…" : "正在恢复…");
+                                    runFile(() -> {
+                                        try {
+                                            store.restore(preview, chosenParts, mode);
+                                            ui.main.post(() -> {
+                                                if (chosenParts.contains(BackupArchive.Part.ADBLOCK)) adblock.reload(true);
+                                                if (chosenParts.contains(BackupArchive.Part.CHROME)) ChromeNetworkPolicy.sync(store);
+                                                ui.notifyUpdates();
+                                                String verb = mode == ScriptStore.RestoreMode.MERGE ? "已合并" : "已恢复";
+                                                ui.toast(context, verb + "：" + preview.contents(chosenParts) + "；刷新网页后生效");
+                                            });
+                                        } catch (Exception failure) {
+                                            ui.main.post(() -> {
+                                                if (ui.alive(target)) ui.fileError(target, "恢复失败", "原数据已保留。\n" + failure.getMessage());
+                                            });
+                                        }
+                                    });
+                                });
+                            } else {
+                                ui.openEditor(target, null, source);
+                            }
+                        });
+                    });
+                }
+            } catch (Exception failure) {
+                if (output != null) output.cleanup();
+                ui.post(() -> {
+                    if (request == IMPORT_SCRIPT) log.failure(ModuleLog.Source.SCRIPT, "", "脚本文件导入失败", "", failure);
+                    Activity target = owner.get();
+                    if (target != null && ui.alive(target)) ui.fileError(target, "文件操作失败",
+                            (request != EXPORT ? "原数据未更改。\n" : "") + failure.getMessage());
+                });
+            }
+        });
+        return true;
+    }
+}

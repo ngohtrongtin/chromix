@@ -1,0 +1,551 @@
+package io.github.chromix;
+
+import org.jf.dexlib2.DexFileFactory;
+import org.jf.dexlib2.Opcodes;
+import org.jf.dexlib2.iface.ClassDef;
+import org.jf.dexlib2.iface.Field;
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction;
+import org.jf.dexlib2.iface.reference.FieldReference;
+import org.jf.dexlib2.iface.Method;
+import org.jf.dexlib2.iface.instruction.Instruction;
+import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
+import org.jf.dexlib2.iface.reference.MethodReference;
+import org.jf.dexlib2.iface.reference.StringReference;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
+import java.util.function.Predicate;
+
+/** Offline DEX discovery. No host class loading, JNI invocation, or version/name guesses. */
+final class ChromeDexIndex {
+    static final int SCHEMA = 9;
+    static final String TAB = "Lorg/chromium/chrome/browser/tab/Tab;";
+    static final String MODEL = "Lorg/chromium/chrome/browser/tabmodel/TabModel;";
+    static final String CONTENTS = "Lorg/chromium/content_public/browser/WebContents;";
+    static final String FRAME = "Lorg/chromium/content/browser/framehost/RenderFrameHostImpl;";
+    static final String EMPTY = "Lorg/chromium/chrome/browser/settings/search/EmptyFragment;";
+    static final String PAGE_INFO = "Lorg/chromium/components/page_info/PageInfoController;";
+    static final String PAGE_INFO_ROW = "Lorg/chromium/components/page_info/PageInfoRowView;";
+    static final String PROFILE = "Lorg/chromium/chrome/browser/profiles/Profile;";
+    static final String PROFILE_MANAGER = "Lorg/chromium/chrome/browser/profiles/ProfileManager;";
+    static final String BROWSER_CONTEXT = "Lorg/chromium/content_public/browser/BrowserContextHandle;";
+    static final String PREF_SERVICE = "Lorg/chromium/components/prefs/PrefService;";
+    static final String DO_NOT_TRACK_SETTINGS = "Lorg/chromium/chrome/browser/privacy/settings/DoNotTrackSettings;";
+    static final String[] KEYS = {"activity_tab", "activity_from_contents", "tab_selector", "selector_model",
+            "tab_creator", "create_tab", "frame_id", "frame_url", "settings_title", "settings_title_factory",
+            "settings_view", "settings_created", "settings_save", "settings_main", "settings_navigation",
+            "settings_open", "settings_close", "fragment_activity", "nav_url", "nav_renderer", "url_spec",
+            "url_valid", "download_tab", "observer_list", "observer_contents", "observer_proxy", "main_frame",
+            "frame_lifecycle", "frame_evaluate", "install_intercept", "install_result", "fragment_context",
+            "settings_screen", "lifecycle_fragment", "settings_back_activity",
+            "settings_back_host", "preference_find", "preference_add", "preference_key", "preference_summary",
+            "preference_title", "preference_order_value", "preference_order", "preference_children",
+            "preference_extras", "preference_fragment", "menu_build", "menu_group", "menu_context", "menu_items",
+            "menu_template", "menu_builder", "menu_model", "menu_handler", "menu_model_values", "menu_row_model",
+            "menu_set", "menu_click", "nav_primary", "nav_same_document", "nav_transition", "nav_gesture",
+            "nav_contents", "nav_error", "nav_committed", "nav_page", "lifecycle_resume", "lifecycle_pause",
+            "lifecycle_destroy", "menu_key_id", "menu_key_title", "menu_key_description", "menu_key_icon",
+            "download_home", "page_info_update", "page_info_view", "page_info_row", "page_info_contents",
+            "page_info_dismiss", "page_info_launch", "page_info_subpage_removed",
+            "page_info_row_icon", "page_info_row_title", "page_info_row_subtitle",
+            "profile_manager_regular", "profile_manager_initialized", "user_prefs_get",
+            "pref_service_get_string", "pref_service_set_string",
+            "pref_service_get_boolean", "pref_service_set_boolean", "pref_service_clear"};
+
+    record Member(String owner, String name, String result, List<String> parameters, boolean isStatic) {
+        static Member of(MethodReference method, boolean isStatic) {
+            return new Member(method.getDefiningClass(), method.getName(), method.getReturnType(),
+                    method.getParameterTypes().stream().map(CharSequence::toString).collect(java.util.stream.Collectors.toList()), isStatic);
+        }
+        static Member of(FieldReference field, boolean isStatic) {
+            return new Member(field.getDefiningClass(), field.getName(), field.getType(), List.of("@field"), isStatic);
+        }
+        boolean isField() { return parameters.equals(List.of("@field")); }
+        String encode() { return owner + "|" + name + "|" + result + "|" + String.join(",", parameters) + "|" + isStatic; }
+        static Member decode(String value) {
+            String[] parts = value.split("\\|", -1);
+            if (parts.length != 5 || !(parts[4].equals("true") || parts[4].equals("false")))
+                throw new IllegalArgumentException("Invalid host member cache");
+            return new Member(parts[0], parts[1], parts[2], parts[3].isEmpty() ? List.of() : List.of(parts[3].split(",")),
+                    Boolean.parseBoolean(parts[4]));
+        }
+    }
+    record Result(Map<String, Member> members, Map<String, String> failures) { }
+    private final Map<String, ClassDef> classes = new HashMap<>();
+    private final Map<String, Member> resolved = new LinkedHashMap<>();
+    private final Map<String, String> failures = new LinkedHashMap<>();
+
+    static Result scan(List<File> apks) throws IOException {
+        ChromeDexIndex index = new ChromeDexIndex();
+        for (File apk : apks) {
+            var container = DexFileFactory.loadDexContainer(apk, Opcodes.getDefault());
+            for (String entry : container.getDexEntryNames()) {
+                var dex = container.getEntry(entry);
+                if (dex == null) throw new IOException("Missing dex entry");
+                for (ClassDef definition : dex.getDexFile().getClasses()) {
+                    if (index.classes.putIfAbsent(definition.getType(), definition) != null)
+                        throw new IOException("Duplicate host class definition");
+                }
+            }
+        }
+        return index.discover();
+    }
+    // Also used by fixtures with renamed classes/methods, without any Android runtime.
+    static Result scanClasses(Collection<? extends ClassDef> definitions) {
+        ChromeDexIndex index = new ChromeDexIndex();
+        for (ClassDef definition : definitions) index.classes.put(definition.getType(), definition);
+        return index.discover();
+    }
+    private Result discover() {
+        resolve("activity_tab", () -> unique(activityMethods(), method -> instance(method) && signature(method, TAB)
+                && references(method).stream().anyMatch(ref -> ref.getReturnType().equals(MODEL))));
+        resolve("activity_from_contents", () -> unique(activityMethods(), method -> !instance(method)
+                && signature(method, method.getDefiningClass(), CONTENTS)
+                && references(method).stream().anyMatch(ref -> signature(ref, "Landroid/app/Activity;", CONTENTS))));
+        resolve("tab_selector", () -> unique(activityMethods(), method -> instance(method)
+                && method.getParameterTypes().isEmpty() && method.getReturnType().startsWith("L")
+                && strings(method).contains("Attempting to access TabModelSelector before initialization")));
+        resolve("selector_model", () -> unique(methods(require("tab_selector").result()),
+                method -> instance(method) && signature(method, MODEL, "Z")));
+        resolve("tab_creator", () -> unique(activityMethods(), method -> instance(method)
+                && method.getParameterTypes().equals(List.of("Z")) && method.getReturnType().startsWith("L")
+                && strings(method).contains("Attempting to access TabCreator before initialization")));
+        resolve("create_tab", () -> unique(methods(require("tab_creator").result()), method -> instance(method)
+                && signature(method, TAB, "Lorg/chromium/content_public/browser/LoadUrlParams;", "I", TAB, "I")));
+        resolve("frame_id", () -> {
+            Method factory = unique(methods(FRAME), method -> !instance(method) && method.getName().equals("create")
+                    && signature(method, FRAME, "J", "Lorg/chromium/content/browser/framehost/RenderFrameHostDelegate;", "Z", "I", "I"));
+            List<MethodReference> constructors = references(factory).stream()
+                    .filter(ref -> ref.getName().equals("<init>") && signature(ref, "V", "I", "I")).collect(java.util.stream.Collectors.toList());
+            if (constructors.size() != 1) throw new IllegalStateException("Frame ID constructor is not unique");
+            String id = constructors.get(0).getDefiningClass();
+            ClassDef definition = definition(id);
+            long fields = 0;
+            for (var field : definition.getInstanceFields()) {
+                if (!field.getType().equals("I")) throw new IllegalStateException("Frame ID has an unexpected field");
+                fields++;
+            }
+            if (fields != 2) throw new IllegalStateException("Frame ID must contain two integers");
+            unique(methods(id), method -> method.getName().equals("equals") && signature(method, "Z", "Ljava/lang/Object;"));
+            return unique(methods(FRAME), method -> instance(method) && signature(method, id));
+        });
+        resolve("frame_url", () -> unique(methods(FRAME), method -> instance(method)
+                && signature(method, "Lorg/chromium/url/GURL;")));
+        resolve("settings_title", () -> unique(methods(EMPTY), method -> instance(method)
+                && method.getParameterTypes().isEmpty() && method.getReturnType().startsWith("L")
+                && !method.getName().equals("toString")));
+        resolve("settings_title_factory", () -> {
+            Member title = require("settings_title");
+            Method impl = unique(methods(EMPTY), method -> method.getName().equals(title.name())
+                    && signature(method, title.result()));
+            List<MethodReference> factories = references(impl).stream()
+                    .filter(ref -> signature(ref, title.result()) && !ref.getDefiningClass().equals(EMPTY)).collect(java.util.stream.Collectors.toList());
+            if (factories.size() != 1) throw new IllegalStateException("Title factory is not unique");
+            MethodReference ref = factories.get(0);
+            return unique(methods(ref.getDefiningClass()), method -> !instance(method)
+                    && method.getName().equals(ref.getName()) && signature(method, title.result()));
+        });
+        resolve("settings_view", () -> unique(methods(EMPTY), method -> instance(method) && signature(method,
+                "Landroid/view/View;", "Landroid/view/LayoutInflater;", "Landroid/view/ViewGroup;", "Landroid/os/Bundle;")));
+        resolve("settings_created", () -> unique(methods(EMPTY), method -> instance(method)
+                && signature(method, "V", "Landroid/view/View;", "Landroid/os/Bundle;")));
+        resolve("settings_save", () -> unique(methods(EMPTY), method -> instance(method)
+                && signature(method, "V", "Landroid/os/Bundle;") && strings(method).contains("ImageSrc")));
+        resolve("settings_main", () -> unique(methods("Lorg/chromium/chrome/browser/settings/MainSettings;"),
+                method -> instance(method) && signature(method, "V", "Ljava/lang/String;", "Landroid/os/Bundle;")));
+        resolve("settings_navigation", () -> unique(methods("Lorg/chromium/chrome/browser/settings/SettingsNavigationFactory;"),
+                method -> !instance(method) && method.getParameterTypes().equals(List.of("Landroid/content/Context;"))
+                        && method.getReturnType().startsWith("L")));
+        resolve("settings_open", () -> unique(methods(require("settings_navigation").result()), method -> instance(method)
+                && signature(method, "V", "Landroid/content/Context;", "Ljava/lang/Class;", "Landroid/os/Bundle;", "Z")));
+        resolve("settings_close", () -> unique(methods(require("settings_navigation").result()), method -> instance(method)
+                && signature(method, "V", definition(EMPTY).getSuperclass())));
+        resolve("fragment_activity", () -> {
+            String base = definition(EMPTY).getSuperclass();
+            Method required = unique(methods(base), method -> instance(method)
+                    && signature(method, "Landroidx/fragment/app/FragmentActivity;")
+                    && strings(method).stream().anyMatch(text -> text.contains("not attached to an activity")));
+            Set<Member> calls = new HashSet<>();
+            for (MethodReference ref : references(required)) if (ref.getDefiningClass().equals(base)
+                    && signature(ref, "Landroidx/fragment/app/FragmentActivity;")) calls.add(Member.of(ref, false));
+            if (calls.size() != 1) throw new IllegalStateException("Nullable activity getter is not unique");
+            Member ref = calls.iterator().next();
+            return unique(methods(base), method -> method.getName().equals(ref.name()) && signature(method, ref.result()));
+        });
+        discoverExtended();
+        return new Result(Map.copyOf(resolved), Map.copyOf(failures));
+    }
+    private static final String GURL = "Lorg/chromium/url/GURL;";
+    private static final String NAV = "Lorg/chromium/content_public/browser/NavigationHandle;";
+    private static final String PROXY = "Lorg/chromium/content/browser/webcontents/WebContentsObserverProxy;";
+    private static final String RFH = "Lorg/chromium/content_public/browser/RenderFrameHost;";
+    private static final String PREF = "Landroidx/preference/Preference;";
+    private static final String SCREEN = "Landroidx/preference/PreferenceScreen;";
+    private static final String PROPERTY = "Lorg/chromium/ui/modelutil/PropertyModel;";
+    private static final String CONTEXT = "Landroid/content/Context;";
+    private static final String STRING = "Ljava/lang/String;";
+    private static final String TEXT = "Ljava/lang/CharSequence;";
+    private static final String BUNDLE = "Landroid/os/Bundle;";
+    private Map<String, List<Method>> stringIndex;
+
+    private void discoverExtended() {
+        // @CalledByNative contracts retain names and full signatures. Trace parameter stores;
+        // neither field names nor declaration order are part of the selection criteria.
+        String[] start = {GURL,"I",GURL,"Z","Z","Lorg/chromium/url/Origin;","I","Z","Z","Z","Z","J","Z","Z",STRING,"J",CONTENTS};
+        String[] finish = {GURL,"Z","Z","Z","Z","Z","I","I",STRING,"I","Z","Z",STRING,"Lorg/chromium/content_public/browser/Page;","Z","Ljava/util/Map;","I"};
+        for (var entry : Map.of("nav_primary",3,"nav_same_document",4,"nav_transition",6,"nav_gesture",8,"nav_contents",16).entrySet())
+            resolveField(entry.getKey(), () -> parameterStore(named(NAV,"didStart","V",start),entry.getValue()));
+        resolveField("nav_url", () -> parameterStore(named(NAV,"didFinish","V",finish),0));
+        resolveField("nav_renderer", () -> parameterStore(named(NAV,"<init>","V","J",GURL,"Z","Z","Z","Z","Z","Z"),2));
+        for (var entry : Map.of("nav_error",1,"nav_committed",2,"nav_page",13).entrySet())
+            resolveField(entry.getKey(), () -> parameterStore(named(NAV,"didFinish","V",finish),entry.getValue()));
+        resolveField("url_spec", () -> uniqueField(fields(GURL), field -> !staticField(field) && field.getType().equals(STRING)));
+        resolveField("url_valid", () -> uniqueField(fields(GURL), field -> !staticField(field) && field.getType().equals("Z")));
+        resolveField("download_tab", () -> uniqueField(fields("Lorg/chromium/chrome/browser/tab/TabWebContentsDelegateAndroidImpl;"),
+                field -> !staticField(field) && implementsType(field.getType(),TAB)));
+        resolveField("observer_list", () -> uniqueField(fields(PROXY), field -> !staticField(field) && implementsType(field.getType(),"Ljava/lang/Iterable;")));
+        resolveField("observer_contents", () -> uniqueField(fields(definition(PROXY).getSuperclass()), field -> !staticField(field) && field.getType().equals(CONTENTS)));
+        resolve("observer_proxy", () -> named(PROXY,"getFromWebContents",PROXY,CONTENTS));
+        resolve("main_frame", () -> referenced(anchor("PageContentProviderImpl.queryGetVisibleUrl"), ref -> ref.getDefiningClass().equals(CONTENTS) && signature(ref,RFH)));
+        resolve("frame_lifecycle", () -> unique(methods(FRAME), method -> instance(method) && signature(method,"I")
+                && references(method).stream().anyMatch(ref -> signature(ref,"I","I","J"))));
+        resolve("frame_evaluate", () -> unique(methods(FRAME), method -> instance(method)
+                && signature(method,"V",STRING,"Lorg/chromium/content_public/browser/JavaScriptCallback;")
+                && isolatedWorldCall(method)));
+        resolve("install_intercept", () -> {
+            String base = "Lorg/chromium/components/navigation_interception/InterceptNavigationDelegate;";
+            List<Method> candidates = new ArrayList<>();
+            for (ClassDef type : classes.values()) if (base.equals(type.getSuperclass()) && methods(type.getType()).stream().anyMatch(method -> strings(method).contains("Android.TabNavigationInterceptResult."))) candidates.addAll(methods(type.getType()));
+            return unique(candidates, method -> instance(method) && method.getReturnType().equals("V")
+                    && method.getParameterTypes().size()==6 && method.getParameterTypes().subList(0,5).equals(List.of(NAV,GURL,"Z","Z","Z"))
+                    && references(method).stream().anyMatch(ref -> ref.getDefiningClass().equals(method.getParameterTypes().get(5).toString())
+                        && ref.getName().equals("onResult") && signature(ref,"V","Ljava/lang/Object;")));
+        });
+        resolve("install_result", () -> named(require("install_intercept").parameters().get(5),"onResult","V","Ljava/lang/Object;"));
+
+        resolve("fragment_context", () -> {
+            String base=definition(EMPTY).getSuperclass();
+            Method required=unique(methods(base), method -> signature(method,CONTEXT) && strings(method).stream().anyMatch(value -> value.contains("not attached to a context")));
+            return referenced(required, ref -> ref.getDefiningClass().equals(base) && signature(ref,CONTEXT));
+        });
+        resolve("settings_screen", () -> unique(hierarchyMethods("Lorg/chromium/chrome/browser/settings/MainSettings;"), method -> instance(method) && signature(method,SCREEN)));
+        for (var entry : Map.of("lifecycle_resume","onResume","lifecycle_pause","onPause","lifecycle_destroy","onDestroyView").entrySet())
+            resolve(entry.getKey(), () -> unique(anchored(" did not call through to super."+entry.getValue()+"()"), method -> instance(method) && signature(method,"V")
+                    && strings(method).contains("Fragment#"+entry.getValue())));
+        resolveField("lifecycle_fragment", () -> {
+            String owner=require("lifecycle_resume").owner();
+            if (!owner.equals(require("lifecycle_pause").owner()) || !owner.equals(require("lifecycle_destroy").owner()))
+                throw new IllegalStateException("Fragment lifecycle owners disagree");
+            return uniqueField(fields(owner), field -> !staticField(field) && field.getType().equals(definition(EMPTY).getSuperclass()));
+        });
+        resolve("settings_back_activity", () -> unique(methods("Lorg/chromium/chrome/browser/settings/SettingsActivity;"), method -> instance(method) && signature(method,"V",definition(EMPTY).getSuperclass())));
+        resolve("settings_back_host", () -> unique(methods("Lorg/chromium/chrome/browser/settings/SettingsHostFragment;"), method -> instance(method) && signature(method,"V",definition(EMPTY).getSuperclass())));
+        resolve("preference_find", () -> unique(methods(definition(SCREEN).getSuperclass()), method -> instance(method) && signature(method,PREF,TEXT)));
+        resolve("preference_add", () -> unique(methods(definition(SCREEN).getSuperclass()), method -> instance(method) && signature(method,"V",PREF)
+                && strings(method).stream().anyMatch(value -> value.startsWith("Found duplicated key:"))));
+        resolve("preference_key", () -> unique(methods(PREF), method -> signature(method,"V",STRING) && strings(method).contains("Preference does not have a key assigned.")));
+        resolve("preference_summary", () -> unique(methods(PREF), method -> signature(method,"V",TEXT) && strings(method).contains("Preference already has a SummaryProvider set.")));
+        resolve("preference_title", () -> unique(methods(PREF), method -> signature(method,"V",TEXT)
+                && !method.getName().equals(require("preference_summary").name()) && references(method).stream().anyMatch(ref -> ref.getDefiningClass().equals("Landroid/text/TextUtils;") && ref.getName().equals("equals"))));
+        resolveField("preference_order_value", () -> {
+            Method compare=referenced(named(PREF,"compareTo","I","Ljava/lang/Object;"), ref -> ref.getDefiningClass().equals(PREF) && signature(ref,"I",PREF));
+            return uniqueField(fieldReferences(compare,"iget"), field -> field.getDefiningClass().equals(PREF) && field.getType().equals("I"));
+        });
+        resolve("preference_order", () -> unique(methods(PREF), method -> signature(method,"V","I")
+                && fieldReferences(method,"iput").stream().anyMatch(field -> fieldMatches(field,require("preference_order_value")))));
+        resolveField("preference_children", () -> uniqueField(fields(definition(SCREEN).getSuperclass()), field -> !staticField(field) && field.getType().equals("Ljava/util/ArrayList;")));
+        resolve("preference_extras", () -> unique(methods(PREF), method -> instance(method) && signature(method,BUNDLE)));
+        resolveField("preference_fragment", () -> {
+            Method getter=unique(methods(PREF), method -> instance(method) && signature(method,STRING) && !method.getName().equals("toString"));
+            return uniqueField(fieldReferences(getter,"iget"), field -> field.getDefiningClass().equals(PREF) && field.getType().equals(STRING));
+        });
+
+        resolve("menu_build", () -> unique(anchored("MobileMenuDefaultBrowserPromoShown"), method -> instance(method) && method.getParameterTypes().isEmpty() && method.getReturnType().startsWith("L")));
+        resolve("menu_group", () -> referenced(implementation(require("menu_build")), ref -> ref.getDefiningClass().equals(definition(require("menu_build").owner()).getSuperclass()) && signature(ref,"I")));
+        resolveField("menu_context", () -> uniqueField(hierarchyFields(require("menu_build").owner()), field -> !staticField(field) && field.getType().equals(CONTEXT)));
+        resolveField("menu_items", () -> uniqueField(hierarchyFields(require("menu_build").result()), field -> !staticField(field) && field.getType().equals("Ljava/util/ArrayList;")));
+        resolve("menu_template", () -> referenced(implementation(require("menu_build")), ref -> signature(ref,PROPERTY,CONTEXT,"I","I","I","I")));
+        resolve("menu_builder", () -> unique(methods(require("menu_template").owner()), method -> !instance(method) && method.getParameterTypes().size()==3
+                && method.getParameterTypes().get(0).toString().startsWith("L") && method.getParameterTypes().subList(1,3).equals(List.of("I","Z")) && method.getReturnType().startsWith("L")));
+        resolve("menu_model", () -> unique(methods(require("menu_builder").result()), method -> instance(method) && signature(method,PROPERTY)));
+        resolveField("menu_handler", () -> uniqueField(hierarchyFields(require("menu_build").owner()), field -> !staticField(field) && field.getType().equals(require("menu_builder").parameters().get(0))));
+        resolveField("menu_model_values", () -> uniqueField(fields(PROPERTY), field -> !staticField(field) && field.getType().equals("Ljava/util/Map;")));
+        resolveField("menu_row_model", () -> {
+            Set<String> owners=new HashSet<>();
+            for (MethodReference ref : references(implementation(require("menu_build")))) if (ref.getName().equals("<init>") && signature(ref,"V",PROPERTY,"I")) owners.add(ref.getDefiningClass());
+            if (owners.size()!=1) throw new IllegalStateException("Menu row constructor is not unique");
+            return uniqueField(fields(owners.iterator().next()), field -> !staticField(field) && field.getType().equals(PROPERTY));
+        });
+        for (var entry : Map.of("menu_key_id",1,"menu_key_title",2,"menu_key_description",3,"menu_key_icon",4).entrySet())
+            resolveField(entry.getKey(), () -> menuKey(implementation(require("menu_template")),entry.getValue()));
+        resolve("menu_set", () -> unique(methods(PROPERTY), method -> instance(method) && signature(method,"V",require("menu_key_title").result(),"Ljava/lang/Object;")));
+        resolve("menu_click", () -> {
+            Method base=unique(activityMethods(), method -> strings(method).contains("MobileMenuSettings") && method.getReturnType().equals("Z")
+                    && method.getParameterTypes().size()==4 && method.getParameterTypes().subList(0,3).equals(List.of("I","Z",BUNDLE)));
+            return unique(methods("Lorg/chromium/chrome/browser/ChromeTabbedActivity;"), method -> method.getName().equals(base.getName()) && method.getParameterTypes().equals(base.getParameterTypes()) && method.getReturnType().equals("Z"));
+        });
+        resolve("download_home", () -> {
+            Method menu = implementation(require("menu_click"));
+            if (!strings(menu).contains("MobileMenuDownloadManager"))
+                throw new IllegalStateException("Download menu evidence missing");
+            Method target = referenced(menu, ref -> ref.getDefiningClass().equals("Lorg/chromium/chrome/browser/download/DownloadUtils;")
+                    && signature(ref, "Z", "Landroid/app/Activity;", TAB,
+                            "Lorg/chromium/chrome/browser/profiles/OtrProfileId;", "I"));
+            if (instance(target)) throw new IllegalStateException("Download manager must be static");
+            return target;
+        });
+        resolve("page_info_update", () -> unique(methods(PAGE_INFO),
+                method -> instance(method) && method.getName().equals("updatePermissionDisplay") && signature(method, "V")));
+        resolveField("page_info_view", () -> uniqueField(fields(PAGE_INFO),
+                field -> !staticField(field) && classes.containsKey(field.getType())
+                        && "Landroid/widget/FrameLayout;".equals(definition(field.getType()).getSuperclass())
+                        && methods(field.getType()).stream().anyMatch(m -> strings(m).contains("Unable to find click callback for view: "))));
+        resolveField("page_info_row", () -> uniqueField(fields(require("page_info_view").result()),
+                field -> !staticField(field) && field.getType().equals(PAGE_INFO_ROW)));
+        resolveField("page_info_contents", () -> uniqueField(fields(PAGE_INFO),
+                field -> !staticField(field) && field.getType().equals(CONTENTS)));
+        resolve("page_info_dismiss", () -> {
+            FieldReference dialogField = uniqueField(fields(PAGE_INFO), field -> !staticField(field)
+                    && classes.containsKey(field.getType())
+                    && fields(field.getType()).stream().anyMatch(f -> !staticField(f) && f.getType().equals("Landroid/app/Dialog;")));
+            String dialogType = dialogField.getType();
+            return unique(methods(PAGE_INFO), method -> instance(method) && signature(method, "V")
+                    && references(method).size() == 1
+                    && references(method).stream().anyMatch(ref -> ref.getDefiningClass().equals(dialogType) && signature(ref, "V", "Z")));
+        });
+        resolve("page_info_launch", () -> unique(methods(PAGE_INFO), method -> instance(method)
+                && method.getReturnType().equals("V") && method.getParameterTypes().size() == 1
+                && classes.containsKey(method.getParameterTypes().get(0).toString())
+                && (definition(method.getParameterTypes().get(0).toString()).getAccessFlags() & 0x200) != 0
+                && references(method).stream().anyMatch(ref -> ref.getDefiningClass().equals("Ljava/util/ArrayDeque;")
+                        && ref.getName().equals("addFirst"))));
+        resolve("page_info_subpage_removed", () -> {
+            String iface = require("page_info_launch").parameters().get(0);
+            Method onDismiss = unique(methods(PAGE_INFO), method -> instance(method)
+                    && signature(method, "V", PROPERTY, "I")
+                    && references(method).stream().anyMatch(ref -> ref.getDefiningClass().equals("Ljava/util/ArrayDeque;")
+                            && ref.getName().equals("removeFirst"))
+                    && references(method).stream().anyMatch(ref -> ref.getDefiningClass().equals(iface)
+                            && signature(ref, "V")));
+            return referenced(onDismiss, ref -> ref.getDefiningClass().equals(iface) && signature(ref, "V"));
+        });
+        resolveField("page_info_row_icon", () -> uniqueField(fields(PAGE_INFO_ROW),
+                field -> !staticField(field) && field.getType().equals("Landroid/widget/ImageView;")));
+        resolveField("page_info_row_title", () -> pageInfoRowTextField(true));
+        resolveField("page_info_row_subtitle", () -> pageInfoRowTextField(false));
+        resolve("profile_manager_regular", () -> unique(methods(PROFILE_MANAGER), method -> !instance(method)
+                && signature(method, PROFILE)
+                && strings(method).contains("Browser hasn't finished initialization yet!")));
+        resolveField("profile_manager_initialized", () -> uniqueField(
+                fieldReferences(implementation(require("profile_manager_regular")), "sget"),
+                field -> field.getDefiningClass().equals(PROFILE_MANAGER) && field.getType().equals("Z")));
+        resolve("user_prefs_get", () -> {
+            List<Method> candidates = new ArrayList<>();
+            for (ClassDef type : classes.values()) {
+                for (Method method : type.getMethods()) {
+                    if (!instance(method) && signature(method, PREF_SERVICE, BROWSER_CONTEXT)) candidates.add(method);
+                }
+            }
+            return unique(candidates, method -> true);
+        });
+        resolve("pref_service_get_string", () -> unique(methods(PREF_SERVICE),
+                method -> instance(method) && signature(method, STRING, STRING)));
+        resolve("pref_service_set_string", () -> unique(methods(PREF_SERVICE),
+                method -> instance(method) && signature(method, "V", STRING, STRING)));
+        resolve("pref_service_get_boolean", () -> {
+            Method reader = unique(methods(DO_NOT_TRACK_SETTINGS),
+                    method -> strings(method).contains("enable_do_not_track"));
+            return referenced(reader, ref -> ref.getDefiningClass().equals(PREF_SERVICE) && signature(ref, "Z", STRING));
+        });
+        resolve("pref_service_set_boolean", () -> unique(methods(PREF_SERVICE),
+                method -> instance(method) && signature(method, "V", STRING, "Z")));
+        resolve("pref_service_clear", () -> unique(methods(PREF_SERVICE),
+                method -> instance(method) && signature(method, "V", STRING)));
+    }
+    private static final Set<String> ANCHORS = Set.of(
+            "PageContentProviderImpl.queryGetVisibleUrl",
+            " did not call through to super.onResume()",
+            " did not call through to super.onPause()",
+            " did not call through to super.onDestroyView()",
+            "MobileMenuDefaultBrowserPromoShown");
+    private List<FieldReference> cachedPageInfoRowTextFields;
+    private List<Method> cachedActivityMethods;
+
+    private FieldReference pageInfoRowTextField(boolean title) {
+        if (cachedPageInfoRowTextFields == null) {
+            Method setParams = unique(methods(PAGE_INFO_ROW), method -> instance(method)
+                    && !method.getName().equals("<init>") && method.getReturnType().equals("V")
+                    && method.getParameterTypes().size() == 1
+                    && references(method).stream().anyMatch(ref -> ref.getDefiningClass().equals("Landroid/widget/TextView;")
+                            && ref.getName().equals("setSingleLine")));
+            List<FieldReference> order = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (FieldReference field : fieldReferences(setParams, "iget")) {
+                if (field.getDefiningClass().equals(PAGE_INFO_ROW) && field.getType().equals("Landroid/widget/TextView;")
+                        && seen.add(field.getName())) order.add(field);
+            }
+            if (order.size() != 2) throw new IllegalStateException("Expected two PageInfoRowView TextView fields, found " + order.size());
+            cachedPageInfoRowTextFields = order;
+        }
+        return cachedPageInfoRowTextFields.get(title ? 0 : 1);
+    }
+    private List<Method> anchored(String text) {
+        if (stringIndex == null) {
+            stringIndex = new HashMap<>();
+            for (ClassDef type : classes.values()) for (Method method : type.getMethods()) {
+                if (method.getImplementation() == null) continue;
+                Set<String> matched = null;
+                for (Instruction instruction : method.getImplementation().getInstructions()) {
+                    if (instruction instanceof ReferenceInstruction ref && ref.getReference() instanceof StringReference sr) {
+                        String value = sr.getString();
+                        if (ANCHORS.contains(value)) {
+                            if (matched == null) matched = new HashSet<>(2);
+                            if (matched.add(value)) stringIndex.computeIfAbsent(value, ignored -> new ArrayList<>()).add(method);
+                        }
+                    }
+                }
+            }
+        }
+        return stringIndex.getOrDefault(text, List.of());
+    }
+    private Method anchor(String text) { return unique(anchored(text), method -> true); }
+    private Method named(String owner,String name,String result,String... parameters) {
+        return unique(methods(owner), method -> method.getName().equals(name) && signature(method,result,parameters));
+    }
+    private Method implementation(Member member) { return named(member.owner(),member.name(),member.result(),member.parameters().toArray(new String[0])); }
+    private Method referenced(Method method,Predicate<MethodReference> predicate) {
+        Map<String,MethodReference> matches=new HashMap<>();
+        for (MethodReference ref : references(method)) if (predicate.test(ref)) matches.put(Member.of(ref,false).encode(),ref);
+        if (matches.size()!=1) throw new IllegalStateException("Expected one referenced method, found "+matches.size());
+        MethodReference ref=matches.values().iterator().next();
+        return named(ref.getDefiningClass(),ref.getName(),ref.getReturnType(),ref.getParameterTypes().stream().map(CharSequence::toString).toArray(String[]::new));
+    }
+    private List<Method> hierarchyMethods(String type) {
+        List<Method> result=new ArrayList<>(); Set<String> seen=new HashSet<>();
+        while (type!=null && classes.containsKey(type) && seen.add(type)) { result.addAll(methods(type)); type=definition(type).getSuperclass(); }
+        return result;
+    }
+    private List<FieldReference> hierarchyFields(String type) {
+        List<FieldReference> result=new ArrayList<>(); Set<String> seen=new HashSet<>();
+        while (type!=null && classes.containsKey(type) && seen.add(type)) { result.addAll(fields(type)); type=definition(type).getSuperclass(); }
+        return result;
+    }
+    private List<FieldReference> fields(String type) {
+        List<FieldReference> result=new ArrayList<>(); for (Field field : definition(type).getFields()) result.add(field); return result;
+    }
+    private static boolean staticField(FieldReference field) { return field instanceof Field && ((((Field)field).getAccessFlags() & 8)!=0); }
+    private static boolean fieldMatches(FieldReference field,Member member) { return field.getDefiningClass().equals(member.owner()) && field.getName().equals(member.name()) && field.getType().equals(member.result()); }
+    private static FieldReference uniqueField(Collection<? extends FieldReference> fields,Predicate<FieldReference> predicate) {
+        Map<String,FieldReference> found=new LinkedHashMap<>();
+        for (FieldReference field : fields) if (predicate.test(field)) found.put(Member.of(field,false).encode(),field);
+        if (found.size()!=1) throw new IllegalStateException("Expected one field, found "+found.size());
+        return found.values().iterator().next();
+    }
+    private interface FieldDiscovery { FieldReference find(); }
+    private void resolveField(String key,FieldDiscovery discovery) {
+        try {
+            FieldReference ref=discovery.find();
+            FieldReference actual=uniqueField(fields(ref.getDefiningClass()), field -> field.getName().equals(ref.getName()) && field.getType().equals(ref.getType()));
+            resolved.put(key,Member.of(actual,staticField(actual)));
+        } catch (RuntimeException failure) { failures.put(key,failure.getMessage()==null?failure.getClass().getSimpleName():failure.getMessage()); }
+    }
+    private boolean implementsType(String type,String target) { return implementsType(type,target,new HashSet<>()); }
+    private boolean implementsType(String type,String target,Set<String> seen) {
+        if (target.equals(type)) return true;
+        if (type==null || !seen.add(type) || !classes.containsKey(type)) return false;
+        ClassDef def=definition(type);
+        for (String iface : def.getInterfaces()) if (implementsType(iface,target,seen)) return true;
+        return implementsType(def.getSuperclass(),target,seen);
+    }
+    private static List<FieldReference> fieldReferences(Method method,String opcodePrefix) {
+        List<FieldReference> result=new ArrayList<>();
+        if (method.getImplementation()!=null) for (Instruction instruction : method.getImplementation().getInstructions())
+            if (instruction.getOpcode().name.startsWith(opcodePrefix) && instruction instanceof ReferenceInstruction ref && ref.getReference() instanceof FieldReference field) result.add(field);
+        return result;
+    }
+    static FieldReference parameterStore(Method method,int parameter) {
+        List<FieldReference> found=new ArrayList<>();
+        ChromeDexFlow.visit(method,(instruction,origins,registers) -> {
+            if (instruction.getOpcode().name.startsWith("iput") && instruction instanceof TwoRegisterInstruction two
+                    && Integer.valueOf(parameter).equals(origins.get(two.getRegisterA())) && Integer.valueOf(-1).equals(origins.get(two.getRegisterB()))
+                    && instruction instanceof ReferenceInstruction ref && ref.getReference() instanceof FieldReference field
+                    && field.getDefiningClass().equals(method.getDefiningClass()) && field.getType().equals(method.getParameterTypes().get(parameter).toString())) found.add(field);
+        });
+        return uniqueField(found,field -> true);
+    }
+    private static FieldReference menuKey(Method method,int parameter) {
+        List<FieldReference> found=new ArrayList<>();
+        ChromeDexFlow.visit(method,(instruction,origins,regs) -> {
+            if (instruction instanceof ReferenceInstruction ref && ref.getReference() instanceof MethodReference call && regs.length==3
+                    && ((call.getDefiningClass().equals("Ljava/util/Map;") && call.getName().equals("put"))
+                    || (call.getDefiningClass().equals(PROPERTY) && call.getReturnType().equals("V")))
+                    && origins.get(regs[1]) instanceof FieldReference field && Integer.valueOf(parameter).equals(origins.get(regs[2]))) found.add(field);
+        });
+        return uniqueField(found,field -> true);
+    }
+    private boolean isolatedWorldCall(Method method) {
+        int[] found={0};
+        ChromeDexFlow.visit(method,(instruction,origins,regs) -> {
+            if (!(instruction instanceof ReferenceInstruction ref) || !(ref.getReference() instanceof MethodReference call)) return;
+            // Multiplexed JNI: dispatcher selector is intentionally unconstrained. Validate
+            // world ID, script and callback argument positions, and that the callee is native.
+            if (signature(call,"V","I","I","J","Ljava/lang/Object;","Ljava/lang/Object;") && regs.length==6
+                    && Long.valueOf(4).equals(origins.get(regs[1])) && Integer.valueOf(0).equals(origins.get(regs[4])) && Integer.valueOf(1).equals(origins.get(regs[5]))) {
+                Method nativeMethod=named(call.getDefiningClass(),call.getName(),call.getReturnType(),call.getParameterTypes().stream().map(CharSequence::toString).toArray(String[]::new));
+                if ((nativeMethod.getAccessFlags() & 0x100)!=0) found[0]++;
+            }
+        });
+        return found[0]==1;
+    }
+
+    private interface Discovery { Method find(); }
+    private void resolve(String key, Discovery discovery) {
+        try { Method method = discovery.find(); resolved.put(key, Member.of(method, !instance(method))); }
+        catch (RuntimeException failure) { failures.put(key, failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage()); }
+    }
+    private Member require(String key) {
+        Member result = resolved.get(key);
+        if (result == null) throw new IllegalStateException("Dependency unavailable: " + key);
+        return result;
+    }
+    private ClassDef definition(String type) {
+        ClassDef value = classes.get(type);
+        if (value == null) throw new IllegalStateException("Missing definition: " + type);
+        return value;
+    }
+    private List<Method> methods(String type) {
+        List<Method> result = new ArrayList<>();
+        for (Method method : definition(type).getMethods()) result.add(method);
+        return result;
+    }
+    private List<Method> activityMethods() {
+        if (cachedActivityMethods == null) {
+            cachedActivityMethods = hierarchyMethods("Lorg/chromium/chrome/browser/ChromeTabbedActivity;");
+        }
+        return cachedActivityMethods;
+    }
+    static Method unique(Collection<? extends Method> methods, Predicate<Method> matches) {
+        List<Method> found = methods.stream().filter(matches).map(method -> (Method) method).collect(java.util.stream.Collectors.toList());
+        if (found.size() != 1) throw new IllegalStateException("Expected one candidate, found " + found.size());
+        return found.get(0);
+    }
+    private static boolean instance(Method method) { return (method.getAccessFlags() & 8) == 0; }
+    private static boolean signature(MethodReference method, String result, String... parameters) {
+        return method.getReturnType().equals(result) && method.getParameterTypes().equals(List.of(parameters));
+    }
+    private static List<MethodReference> references(Method method) {
+        List<MethodReference> result = new ArrayList<>();
+        if (method.getImplementation() != null) for (Instruction instruction : method.getImplementation().getInstructions()) {
+            if (instruction instanceof ReferenceInstruction ref && ref.getReference() instanceof MethodReference call) result.add(call);
+        }
+        return result;
+    }
+    private static Set<String> strings(Method method) {
+        Set<String> result = new HashSet<>();
+        if (method.getImplementation() != null) for (Instruction instruction : method.getImplementation().getInstructions()) {
+            if (instruction instanceof ReferenceInstruction ref && ref.getReference() instanceof StringReference text) result.add(text.getString());
+        }
+        return result;
+    }
+}

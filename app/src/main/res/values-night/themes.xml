@@ -1,0 +1,12 @@
+<resources>
+    <style name="HomeTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/home_accent</item>
+        <item name="android:windowBackground">@color/home_background</item>
+        <item name="android:statusBarColor">@color/home_background</item>
+        <item name="android:navigationBarColor">@color/home_background</item>
+    </style>
+    <color name="home_background">#141318</color>
+    <color name="home_panel">#252429</color>
+    <color name="home_accent">#BAC3FF</color>
+    <color name="home_on_status">#C9EBD2</color>
+</resources>

@@ -1,0 +1,122 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.chromix'
+    compileSdk 37
+    buildToolsVersion '37.0.0'
+    buildFeatures { buildConfig true }
+    useLibrary 'android.test.runner'
+    useLibrary 'android.test.base'
+    defaultConfig {
+        applicationId 'io.github.sa_yuyu.chromix'
+        minSdk 28
+        targetSdk 35
+        versionCode 148
+        versionName '0.4.104'
+        def versionNameOverride = System.getenv('CHROMIX_VERSION_NAME_OVERRIDE')
+        if (versionNameOverride) {
+            versionName versionNameOverride
+        }
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    def signingProps = new java.util.Properties()
+    def signingPropsFile = rootProject.file('local.properties')
+    if (signingPropsFile.isFile()) {
+        def stream = new java.io.FileInputStream(signingPropsFile)
+        try {
+            signingProps.load(stream)
+        } finally {
+            stream.close()
+        }
+    }
+    def signingStoreFile = System.getenv('CHROMIX_STORE_FILE') ?: signingProps.getProperty('signing.storeFile')
+    def signingStorePassword = System.getenv('CHROMIX_STORE_PASSWORD') ?: signingProps.getProperty('signing.storePassword')
+    def signingKeyAlias = System.getenv('CHROMIX_KEY_ALIAS') ?: signingProps.getProperty('signing.keyAlias')
+    def signingKeyPassword = System.getenv('CHROMIX_KEY_PASSWORD') ?: signingProps.getProperty('signing.keyPassword')
+    if (signingStoreFile && file(signingStoreFile).isFile() && signingStorePassword && signingKeyAlias && signingKeyPassword) {
+        signingConfigs {
+            release {
+                storeFile file(signingStoreFile)
+                storePassword signingStorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
+            }
+        }
+        buildTypes.debug.signingConfig = signingConfigs.release
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+    sourceSets {
+        main {
+            jniLibs.srcDirs += layout.buildDirectory.dir('generated/jniLibs')
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('buildNativeDevToolsLib', Exec) {
+    def cppDir = file('src/main/cpp')
+    def outDir = layout.buildDirectory.dir('generated/jniLibs/arm64-v8a').get().asFile
+    def outSo = new File(outDir, 'libchromix_devtools.so')
+    inputs.files(fileTree(cppDir) { include '*.cpp', '*.h' })
+    outputs.file(outSo)
+    doFirst {
+        outDir.mkdirs()
+        def props = new Properties()
+        def localProps = rootProject.file('local.properties')
+        if (localProps.isFile()) localProps.withInputStream { props.load(it) }
+        def sdkPath = props.getProperty('sdk.dir') ?: System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+        def ndkBase = sdkPath ? new File(sdkPath, 'ndk') : null
+        def dirs = ndkBase?.listFiles()?.findAll { it.isDirectory() }?.sort { it.name }
+        def ndkRoot = (dirs != null && !dirs.isEmpty()) ? dirs.last() : null
+        def clang = ndkRoot ? new File(ndkRoot, 'toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang++') : null
+        if (clang == null || !clang.isFile()) throw new GradleException("Missing NDK clang++ under sdk.dir=${sdkPath}")
+        commandLine(
+                clang.absolutePath,
+                '-std=c++20', '-O2', '-Wall', '-Wextra',
+                '-fno-exceptions', '-fno-rtti', '-fvisibility=hidden',
+                '-mbranch-protection=standard',
+                '-shared', '-fPIC', '-static-libstdc++',
+                new File(cppDir, 'devtools_bridge.cpp').absolutePath,
+                '-llog',
+                '-Wl,-z,max-page-size=16384', '-Wl,-z,common-page-size=16384',
+                '-Wl,--exclude-libs,ALL',
+                '-o', outSo.absolutePath
+        )
+    }
+}
+
+tasks.matching { it.name == 'preBuild' }.configureEach {
+    dependsOn(tasks.named('buildNativeDevToolsLib'))
+}
+
+dependencies {
+    implementation 'io.github.libxposed:service:102.0.0'
+    compileOnly 'io.github.libxposed:api:102.0.0'
+    testImplementation 'io.github.libxposed:api:102.0.0'
+    implementation 'androidx.javascriptengine:javascriptengine:1.0.0'
+    implementation platform('io.github.rosemoe:editor-bom:0.24.7')
+    implementation 'io.github.rosemoe:editor'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.google.re2j:re2j:1.8'
+    implementation 'org.smali:dexlib2:2.5.2'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}

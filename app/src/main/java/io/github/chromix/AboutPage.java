@@ -1,0 +1,527 @@
+package io.github.chromix;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Full-width Material 3 About and Open-Source Licenses screens for the chromix app. */
+final class AboutPage {
+    private static final int ICON_BACK = 0;
+    private static final int ICON_CODE = 1;
+    private static final int ICON_COPYRIGHT = 2;
+    private static final int ICON_UPDATE = 3;
+    private static final int ICON_CHEVRON = 4;
+    private static final int ICON_CHEVRON_DOWN = 5;
+    private static final int ICON_CHEVRON_UP = 6;
+
+    private AboutPage() { }
+
+    static View chevronView(Context context, int tint) {
+        return new VectorGlyphView(context, ICON_CHEVRON, tint);
+    }
+
+    static GradientDrawable heroCardBackground(Context context, int baseColor, int tintColor,
+                                               boolean dark, int radiusDp) {
+        int topColor = blendColor(baseColor, tintColor, dark ? 0.16f : 0.10f);
+        int bottomColor = blendColor(baseColor, tintColor, dark ? 0.32f : 0.22f);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{topColor, bottomColor});
+        bg.setCornerRadius(dp(context, radiusDp));
+        return bg;
+    }
+
+    static View buildAboutScreen(Activity activity, Runnable openLicenses) {
+        int bg = activity.getColor(R.color.home_background);
+        int cardBg = activity.getColor(R.color.home_panel);
+        int accent = activity.getColor(R.color.home_accent);
+        boolean dark = NativeUi.dark(activity);
+        int textPrimary = NativeUi.color(activity, android.R.attr.textColorPrimary);
+        int textSecondary = NativeUi.color(activity, android.R.attr.textColorSecondary);
+
+        ScrollView scroll = createFullWidthScroll(activity, bg);
+        LinearLayout root = createPageColumn(activity);
+        scroll.addView(root, readablePageParams(activity));
+
+        addTopHeader(root, activity, "关于", cardBg, textPrimary);
+
+        // Hero card: subtle tinted gradient + centered app icon, name, and version.
+        LinearLayout hero = column(activity);
+        hero.setGravity(Gravity.CENTER_HORIZONTAL);
+        hero.setPadding(dp(activity, 24), dp(activity, 28), dp(activity, 24), dp(activity, 28));
+        hero.setBackground(heroCardBackground(activity, cardBg, accent, dark, 24));
+        LinearLayout.LayoutParams heroLp = matchWrap();
+        heroLp.topMargin = dp(activity, 18);
+        root.addView(hero, heroLp);
+
+        ImageView iconView = new ImageView(activity);
+        Drawable appIcon = loadModuleIcon(activity);
+        if (appIcon != null) iconView.setImageDrawable(appIcon);
+        iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iconView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        hero.addView(iconView, new LinearLayout.LayoutParams(dp(activity, 64), dp(activity, 64)));
+
+        TextView appTitle = new TextView(activity);
+        appTitle.setText("chromix");
+        appTitle.setTextSize(22);
+        appTitle.setTextColor(textPrimary);
+        appTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        appTitle.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.topMargin = dp(activity, 14);
+        hero.addView(appTitle, titleLp);
+
+        TextView versionText = new TextView(activity);
+        String channel = BuildConfig.DEBUG ? "测试版 " : "正式版 ";
+        versionText.setText(channel + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
+        versionText.setTextSize(14);
+        versionText.setTextColor(textSecondary);
+        versionText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        verLp.topMargin = dp(activity, 6);
+        hero.addView(versionText, verLp);
+
+        // Section label
+        TextView section = new TextView(activity);
+        section.setText("关于");
+        section.setTextSize(14);
+        section.setTextColor(accent);
+        section.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        section.setAccessibilityHeading(true);
+        LinearLayout.LayoutParams sectionLp = matchWrap();
+        sectionLp.topMargin = dp(activity, 24);
+        sectionLp.bottomMargin = dp(activity, 10);
+        sectionLp.setMarginStart(dp(activity, 12));
+        root.addView(section, sectionLp);
+
+        LinearLayout card = column(activity);
+        card.setBackground(NativeUi.shape(activity, cardBg, 20));
+        card.setClipToOutline(true);
+
+        int dividerColor = NativeUi.divider(activity);
+        addActionRow(card, activity, ICON_CODE, "查看源代码", "在 GitHub 上查看源代码",
+                textPrimary, textSecondary, () -> openUrl(activity, OpenSourceLicenses.REPO_URL));
+        addDivider(card, activity, dividerColor);
+        addActionRow(card, activity, ICON_COPYRIGHT, "开放源代码许可", "查看本应用所使用的第三方开源库及其许可证信息",
+                textPrimary, textSecondary, openLicenses);
+        addDivider(card, activity, dividerColor);
+        addActionRow(card, activity, ICON_UPDATE, "获取更新", "检查软件更新和新功能",
+                textPrimary, textSecondary, () -> openUrl(activity, OpenSourceLicenses.RELEASES_URL));
+        root.addView(card, matchWrap());
+
+        return scroll;
+    }
+
+    static View buildLicensesScreen(Activity activity) {
+        int bg = activity.getColor(R.color.home_background);
+        int cardBg = activity.getColor(R.color.home_panel);
+        int accent = activity.getColor(R.color.home_accent);
+        boolean dark = NativeUi.dark(activity);
+        int textPrimary = NativeUi.color(activity, android.R.attr.textColorPrimary);
+        int textSecondary = NativeUi.color(activity, android.R.attr.textColorSecondary);
+        int dividerColor = NativeUi.divider(activity);
+        int badgeBg = blendColor(cardBg, accent, dark ? 0.22f : 0.14f);
+        int expandedBg = blendColor(cardBg, bg, dark ? 0.45f : 0.35f);
+
+        ScrollView scroll = createFullWidthScroll(activity, bg);
+        LinearLayout root = createPageColumn(activity);
+        scroll.addView(root, readablePageParams(activity));
+
+        addTopHeader(root, activity, "开放源代码许可", cardBg, textPrimary);
+
+        TextView intro = new TextView(activity);
+        intro.setText("chromix 以 GNU GPL v3.0 or later 开源。以下列出本应用所使用或参考的第三方开源库，点击条目可展开查看许可证全文。");
+        intro.setTextSize(13);
+        intro.setTextColor(textSecondary);
+        LinearLayout.LayoutParams introLp = matchWrap();
+        introLp.topMargin = dp(activity, 14);
+        introLp.bottomMargin = dp(activity, 14);
+        intro.setPadding(dp(activity, 4), 0, dp(activity, 4), 0);
+        root.addView(intro, introLp);
+
+        LinearLayout listCard = column(activity);
+        listCard.setBackground(NativeUi.shape(activity, cardBg, 20));
+        listCard.setClipToOutline(true);
+        root.addView(listCard, matchWrap());
+
+        for (int i = 0; i < OpenSourceLicenses.ENTRIES.size(); i++) {
+            if (i > 0) addDivider(listCard, activity, dividerColor);
+            OpenSourceLicenses.Entry entry = OpenSourceLicenses.ENTRIES.get(i);
+            listCard.addView(buildExpandableLicenseItem(
+                    activity, entry, textPrimary, textSecondary, accent, badgeBg, expandedBg, dividerColor
+            ), matchWrap());
+        }
+
+        return scroll;
+    }
+
+    private static View buildExpandableLicenseItem(Activity activity, OpenSourceLicenses.Entry entry,
+                                                   int textPrimary, int textSecondary, int accent,
+                                                   int badgeBg, int expandedBg, int dividerColor) {
+        LinearLayout container = column(activity);
+
+        LinearLayout header = column(activity);
+        header.setPadding(dp(activity, 18), dp(activity, 14), dp(activity, 16), dp(activity, 14));
+        header.setClickable(true);
+        header.setFocusable(true);
+        NativeUi.selectable(header, 0);
+
+        LinearLayout topRow = new LinearLayout(activity);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(topRow, matchWrap());
+
+        TextView name = new TextView(activity);
+        name.setText(entry.name());
+        name.setTextSize(16);
+        name.setTextColor(textPrimary);
+        name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        topRow.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badge = new TextView(activity);
+        badge.setText(entry.license());
+        badge.setTextSize(12);
+        badge.setTextColor(accent);
+        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        badge.setPadding(dp(activity, 8), dp(activity, 3), dp(activity, 8), dp(activity, 3));
+        badge.setBackground(NativeUi.shape(activity, badgeBg, 99));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.setMarginStart(dp(activity, 8));
+        topRow.addView(badge, badgeLp);
+
+        VectorGlyphView indicator = new VectorGlyphView(activity, ICON_CHEVRON_DOWN, textSecondary);
+        LinearLayout.LayoutParams indLp = new LinearLayout.LayoutParams(dp(activity, 20), dp(activity, 20));
+        indLp.setMarginStart(dp(activity, 8));
+        topRow.addView(indicator, indLp);
+
+        TextView meta = new TextView(activity);
+        meta.setText(entry.author() + " · " + entry.description());
+        meta.setTextSize(13);
+        meta.setTextColor(textSecondary);
+        LinearLayout.LayoutParams metaLp = matchWrap();
+        metaLp.topMargin = dp(activity, 4);
+        header.addView(meta, metaLp);
+
+        container.addView(header, matchWrap());
+
+        // Expandable detail panel (lazy-loaded on first tap so initial scroll stays instant).
+        LinearLayout details = column(activity);
+        details.setVisibility(View.GONE);
+        details.setBackgroundColor(expandedBg);
+        details.setPadding(dp(activity, 18), dp(activity, 12), dp(activity, 18), dp(activity, 14));
+
+        addDivider(details, activity, dividerColor);
+
+        TextView licenseText = new TextView(activity);
+        licenseText.setTextSize(11.5f);
+        licenseText.setTypeface(Typeface.MONOSPACE);
+        licenseText.setTextColor(textPrimary);
+        licenseText.setTextIsSelectable(true);
+        licenseText.setHorizontallyScrolling(false);
+        LinearLayout.LayoutParams bodyLp = matchWrap();
+        bodyLp.topMargin = dp(activity, 10);
+        details.addView(licenseText, bodyLp);
+
+        if (entry.url() != null && !entry.url().isEmpty()) {
+            TextView link = new TextView(activity);
+            link.setText("查看项目主页：" + entry.url());
+            link.setTextSize(13);
+            link.setTextColor(accent);
+            link.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            link.setGravity(Gravity.CENTER_VERTICAL);
+            link.setMinHeight(dp(activity, 48));
+            link.setPadding(dp(activity, 4), dp(activity, 8), dp(activity, 4), dp(activity, 8));
+            link.setClickable(true);
+            link.setFocusable(true);
+            NativeUi.selectable(link, 8);
+            link.setOnClickListener(v -> openUrl(activity, entry.url()));
+            LinearLayout.LayoutParams linkLp = matchWrap();
+            linkLp.topMargin = dp(activity, 4);
+            details.addView(link, linkLp);
+        }
+
+        container.addView(details, matchWrap());
+
+        final boolean[] loaded = {false};
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            header.setStateDescription("已收起");
+        }
+        header.setOnClickListener(v -> {
+            boolean expanding = details.getVisibility() != View.VISIBLE;
+            if (expanding && !loaded[0]) {
+                licenseText.setText(OpenSourceLicenses.readLicenseText(activity, entry));
+                loaded[0] = true;
+            }
+            details.setVisibility(expanding ? View.VISIBLE : View.GONE);
+            indicator.setIconType(expanding ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                header.setStateDescription(expanding ? "已展开" : "已收起");
+            }
+        });
+
+        return container;
+    }
+
+    private static ScrollView createFullWidthScroll(Activity activity, int backgroundColor) {
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setBackgroundColor(backgroundColor);
+        scroll.setFillViewport(true);
+        NativeUi.applySystemBarInsets(scroll);
+        scroll.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return scroll;
+    }
+
+    private static LinearLayout createPageColumn(Activity activity) {
+        LinearLayout root = column(activity);
+        root.setPadding(dp(activity, 20), dp(activity, 16), dp(activity, 20), dp(activity, 32));
+        return root;
+    }
+
+    private static FrameLayout.LayoutParams readablePageParams(Activity activity) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                NativeUi.readableWidth(activity, 600), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        return lp;
+    }
+
+    private static void addTopHeader(LinearLayout parent, Activity activity, String titleText,
+                                     int backButtonBg, int textPrimary) {
+        FrameLayout backButton = new FrameLayout(activity);
+        backButton.setBackground(NativeUi.shape(activity, backButtonBg, 99));
+        backButton.setClipToOutline(true);
+        backButton.setClickable(true);
+        backButton.setFocusable(true);
+        backButton.setContentDescription("返回");
+        NativeUi.selectable(backButton, 99);
+        backButton.setOnClickListener(v -> activity.finish());
+
+        VectorGlyphView arrow = new VectorGlyphView(activity, ICON_BACK, textPrimary);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        FrameLayout.LayoutParams arrowLp = new FrameLayout.LayoutParams(dp(activity, 22), dp(activity, 22));
+        arrowLp.gravity = Gravity.CENTER;
+        backButton.addView(arrow, arrowLp);
+
+        parent.addView(backButton, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
+
+        TextView heading = new TextView(activity);
+        heading.setText(titleText);
+        heading.setTextSize(30);
+        heading.setTextColor(textPrimary);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading.setAccessibilityHeading(true);
+        LinearLayout.LayoutParams headingLp = matchWrap();
+        headingLp.topMargin = dp(activity, 16);
+        headingLp.setMarginStart(dp(activity, 4));
+        parent.addView(heading, headingLp);
+    }
+
+    static void openUrl(Activity activity, String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            if (ProbePolicy.PACKAGE.equals(activity.getPackageName())) {
+                intent.setPackage(ProbePolicy.PACKAGE);
+            }
+            activity.startActivity(intent);
+        } catch (RuntimeException failure) {
+            try {
+                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (RuntimeException fallbackFailure) {
+                NativeUi.snackbar(activity.getWindow().getDecorView(), "无法打开链接：" + url, null, null);
+            }
+        }
+    }
+
+    private static void addActionRow(LinearLayout parent, Context ctx, int iconType, String titleText,
+                                     String subtitleText, int textPrimary, int textSecondary, Runnable onClick) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(ctx, 68));
+        row.setPadding(dp(ctx, 18), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14));
+        row.setClickable(true);
+        row.setFocusable(true);
+        NativeUi.selectable(row, 0);
+        row.setOnClickListener(v -> onClick.run());
+
+        View icon = new VectorGlyphView(ctx, iconType, textSecondary);
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24));
+        iconLp.setMarginEnd(dp(ctx, 16));
+        row.addView(icon, iconLp);
+
+        LinearLayout textCol = column(ctx);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView title = new TextView(ctx);
+        title.setText(titleText);
+        title.setTextSize(16);
+        title.setTextColor(textPrimary);
+        textCol.addView(title, matchWrap());
+
+        TextView subtitle = new TextView(ctx);
+        subtitle.setText(subtitleText);
+        subtitle.setTextSize(13);
+        subtitle.setTextColor(textSecondary);
+        LinearLayout.LayoutParams subLp = matchWrap();
+        subLp.topMargin = dp(ctx, 3);
+        textCol.addView(subtitle, subLp);
+
+        View chevron = new VectorGlyphView(ctx, ICON_CHEVRON, textSecondary);
+        LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20));
+        chevLp.setMarginStart(dp(ctx, 10));
+        row.addView(chevron, chevLp);
+
+        parent.addView(row, matchWrap());
+    }
+
+    private static void addDivider(LinearLayout parent, Context ctx, int color) {
+        View line = new View(ctx);
+        line.setBackgroundColor(color);
+        parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.max(1, dp(ctx, 1) / 2)));
+    }
+
+    private static Drawable loadModuleIcon(Context context) {
+        try {
+            return context.getPackageManager().getApplicationIcon(BuildConfig.APPLICATION_ID);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static int blendColor(int base, int overlay, float ratio) {
+        float inv = 1f - ratio;
+        int r = Math.round(Color.red(base) * inv + Color.red(overlay) * ratio);
+        int g = Math.round(Color.green(base) * inv + Color.green(overlay) * ratio);
+        int b = Math.round(Color.blue(base) * inv + Color.blue(overlay) * ratio);
+        return Color.argb(255, r, g, b);
+    }
+
+    private static LinearLayout column(Context ctx) {
+        LinearLayout layout = new LinearLayout(ctx);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private static LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private static int dp(Context ctx, int value) {
+        return NativeUi.dp(ctx, value);
+    }
+
+    /** Crisp programmatic Material vector glyphs. */
+    private static final class VectorGlyphView extends View {
+        private int type;
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rect = new RectF();
+
+        VectorGlyphView(Context context, int type, int tint) {
+            super(context);
+            this.type = type;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            stroke.setColor(tint);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        void setIconType(int nextType) {
+            if (this.type != nextType) {
+                this.type = nextType;
+                invalidate();
+            }
+        }
+
+        void setTint(int tint) {
+            if (stroke.getColor() != tint) {
+                stroke.setColor(tint);
+                invalidate();
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float s = Math.min(w, h);
+            stroke.setStrokeWidth(s * 0.085f);
+            path.reset();
+            switch (type) {
+                case ICON_BACK -> {
+                    path.moveTo(w * 0.80f, h * 0.50f);
+                    path.lineTo(w * 0.22f, h * 0.50f);
+                    path.moveTo(w * 0.48f, h * 0.24f);
+                    path.lineTo(w * 0.22f, h * 0.50f);
+                    path.lineTo(w * 0.48f, h * 0.76f);
+                    canvas.drawPath(path, stroke);
+                }
+                case ICON_CODE -> {
+                    path.moveTo(w * 0.36f, h * 0.28f);
+                    path.lineTo(w * 0.14f, h * 0.50f);
+                    path.lineTo(w * 0.36f, h * 0.72f);
+                    path.moveTo(w * 0.64f, h * 0.28f);
+                    path.lineTo(w * 0.86f, h * 0.50f);
+                    path.lineTo(w * 0.64f, h * 0.72f);
+                    canvas.drawPath(path, stroke);
+                }
+                case ICON_COPYRIGHT -> {
+                    canvas.drawCircle(w * 0.5f, h * 0.5f, s * 0.40f, stroke);
+                    float r = s * 0.19f;
+                    rect.set(w * 0.5f - r, h * 0.5f - r, w * 0.5f + r, h * 0.5f + r);
+                    canvas.drawArc(rect, 40f, 280f, false, stroke);
+                }
+                case ICON_UPDATE -> {
+                    rect.set(w * 0.24f, h * 0.12f, w * 0.76f, h * 0.88f);
+                    canvas.drawRoundRect(rect, s * 0.10f, s * 0.10f, stroke);
+                    path.moveTo(w * 0.50f, h * 0.32f);
+                    path.lineTo(w * 0.50f, h * 0.66f);
+                    path.moveTo(w * 0.37f, h * 0.53f);
+                    path.lineTo(w * 0.50f, h * 0.66f);
+                    path.lineTo(w * 0.63f, h * 0.53f);
+                    canvas.drawPath(path, stroke);
+                }
+                case ICON_CHEVRON -> {
+                    path.moveTo(w * 0.38f, h * 0.26f);
+                    path.lineTo(w * 0.64f, h * 0.50f);
+                    path.lineTo(w * 0.38f, h * 0.74f);
+                    canvas.drawPath(path, stroke);
+                }
+                case ICON_CHEVRON_DOWN -> {
+                    path.moveTo(w * 0.26f, h * 0.38f);
+                    path.lineTo(w * 0.50f, h * 0.64f);
+                    path.lineTo(w * 0.74f, h * 0.38f);
+                    canvas.drawPath(path, stroke);
+                }
+                case ICON_CHEVRON_UP -> {
+                    path.moveTo(w * 0.26f, h * 0.62f);
+                    path.lineTo(w * 0.50f, h * 0.36f);
+                    path.lineTo(w * 0.74f, h * 0.62f);
+                    canvas.drawPath(path, stroke);
+                }
+                default -> { }
+            }
+        }
+    }
+}

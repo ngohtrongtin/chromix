@@ -1,0 +1,18 @@
+{
+  "sha256": "cdb71ddc91fe23d64f1a2b1c4f056feb43b00b662def975aed303f4cde9c37bc",
+  "page": {
+    "sha256": "7ea5aaeace7da5b7fa0cc3b2c4d70a9a9f7c52fa461b468fff64617e86353302",
+    "bytes": 32949
+  },
+  "redirects": {
+    "sha256": "86a01685568b5bb86b524dffaa3f82cdbec10c7c54291ec36642e37982eb726a",
+    "bytes": 148114
+  },
+  "bytes": 915953,
+  "ubo": "5934db2a0437a50182c4a8f3da2e0941cf806253",
+  "dependencies": {
+    "esbuild": "0.27.0",
+    "core-js": "3.47.0",
+    "fast-text-encoding": "1.0.6"
+  }
+}

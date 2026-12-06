@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.chromix;
+
+import android.annotation.SuppressLint;
+import android.content.pm.ApplicationInfo;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Browser-process native bridge for synchronous OOPIF DevToolsSession preload inheritance.
+ * Uses only anonymous shadow relative vtables + heap vptr swap (zero writes to libchrome.so).
+ * Fails closed and degrades cleanly to pure-CDP behavior on unsupported Chrome builds or JVM tests.
+ */
+final class NativeDevToolsBridge {
+    private static final String TAG = "ChromixDevTools";
+    private static final String LIB_NAME = "libchromix_devtools.so";
+    private static ExecutorService worker;
+
+    enum State { UNINITIALIZED, PREPARING, ACTIVE, DEGRADED }
+
+    private static volatile boolean loaded;
+    private static volatile boolean active;
+    private static volatile boolean preparing;
+    private static volatile boolean degraded;
+    private static volatile boolean tornDown;
+    private static volatile String state = "未初始化";
+    private static volatile ModuleLog moduleLog;
+
+    static void attachLog(ModuleLog log) { moduleLog = log; }
+
+    private static void logNative(ModuleLog.Level level, String title, String status, String details) {
+        ModuleLog target = moduleLog;
+        if (target != null) target.nativeEvent(level, title, status, details);
+    }
+
+    static final class ScriptSpec {
+        final String key, source, worldName;
+        ScriptSpec(String key, String source, String worldName) {
+            this.key = key;
+            this.source = source;
+            this.worldName = worldName == null ? "" : worldName;
+        }
+    }
+
+    private NativeDevToolsBridge() {}
+
+    static boolean isActive() { return active; }
+
+    static boolean isPreparing() { return preparing; }
+
+    static State bridgeState() {
+        if (active) return State.ACTIVE;
+        if (preparing) return State.PREPARING;
+        return degraded ? State.DEGRADED : State.UNINITIALIZED;
+    }
+
+    static String status() {
+        if (!loaded) return state;
+        try { return nativeStatus(); }
+        catch (Throwable ignored) { return state; }
+    }
+
+    static synchronized void ensureLoaded(ApplicationInfo moduleInfo) {
+        if (loaded) return;
+        if (moduleInfo == null) { state = "模块信息缺失"; degraded = true; return; }
+        String loadedFrom = tryLoad(moduleInfo);
+        if (loadedFrom != null) {
+            loaded = true;
+            degraded = false;
+            state = "原生库已加载";
+            Log.i(TAG, "loaded from=" + loadedFrom);
+        } else {
+            degraded = true;
+        }
+    }
+
+    @SuppressLint("UnsafeDynamicallyLoadedCode")
+    private static String tryLoad(ApplicationInfo info) {
+        Throwable last = null;
+        try {
+            System.loadLibrary("chromix_devtools");
+            return "loadLibrary:chromix_devtools";
+        } catch (Throwable error) {
+            last = error;
+            Log.w(TAG, "loadLibrary failed: " + error.getMessage());
+        }
+        String[] candidates = new String[]{
+                info.nativeLibraryDir == null ? null : new File(info.nativeLibraryDir, LIB_NAME).getAbsolutePath(),
+                info.sourceDir == null ? null : info.sourceDir + "!/lib/arm64-v8a/" + LIB_NAME
+        };
+        for (String path : candidates) {
+            if (path == null) continue;
+            if (!path.contains("!/") && !new File(path).isFile()) continue;
+            try {
+                System.load(path);
+                return path;
+            } catch (Throwable error) {
+                last = error;
+                Log.w(TAG, "System.load(" + path + ") failed: " + error.getMessage());
+            }
+        }
+        state = last == null ? "未找到 arm64 原生库" : "原生库加载失败：" + last.getClass().getSimpleName();
+        Log.w(TAG, state);
+        return null;
+    }
+
+    static void prepareAndActivate(ApplicationInfo moduleInfo) {
+        if (tornDown) return;
+        ensureLoaded(moduleInfo);
+        ExecutorService executor;
+        synchronized (NativeDevToolsBridge.class) {
+            if (tornDown || !loaded || active || preparing) return;
+            preparing = true;
+            if (worker == null || worker.isShutdown()) {
+                worker = Executors.newSingleThreadExecutor(task -> {
+                    Thread thread = ReloadWorkers.thread(task, "Chromix-native-devtools");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+            }
+            executor = worker;
+        }
+        executor.execute(() -> {
+            try {
+                if (tornDown) { preparing = false; return; }
+                String result = nativePrepare();
+                state = result;
+                if ("prepared".equals(result) && !tornDown) {
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        try {
+                            if (tornDown) return;
+                            String activated = nativeActivateOnUiThread();
+                            state = activated;
+                            active = "installed".equals(activated);
+                            degraded = !active;
+                            Log.i(TAG, "activate=" + activated);
+                            HookInstaller.log("NATIVE_DEVTOOLS " + activated);
+                            logNative(active ? ModuleLog.Level.INFO : ModuleLog.Level.WARN,
+                                    "原生 DevTools 桥接", active ? "已激活" : "未激活", "状态　" + activated);
+                        } catch (Throwable error) {
+                            state = "激活异常：" + error.getClass().getSimpleName();
+                            degraded = true;
+                            Log.w(TAG, state, error);
+                            HookInstaller.log("NATIVE_DEVTOOLS_ERROR " + state);
+                            logNative(ModuleLog.Level.ERROR, "原生 DevTools 桥接激活失败", "异常",
+                                    ModuleLog.failureDetails(error));
+                        } finally {
+                            preparing = false;
+                        }
+                    });
+                    return;
+                }
+                degraded = true;
+                Log.w(TAG, "prepare=" + result);
+                HookInstaller.log("NATIVE_DEVTOOLS " + result);
+                logNative(ModuleLog.Level.WARN, "原生 DevTools 桥接定位", "降级", "结果　" + result);
+            } catch (Throwable error) {
+                state = "定位异常：" + error.getClass().getSimpleName();
+                degraded = true;
+                Log.w(TAG, state, error);
+                HookInstaller.log("NATIVE_DEVTOOLS_ERROR " + state);
+                logNative(ModuleLog.Level.ERROR, "原生 DevTools 桥接定位失败", "异常",
+                        ModuleLog.failureDetails(error));
+            }
+            preparing = false;
+        });
+    }
+
+    /** Must be called on the Android main / Browser UI thread during hot reload teardown. */
+    static void uninstallOnUiThread() {
+        ExecutorService oldWorker;
+        synchronized (NativeDevToolsBridge.class) {
+            tornDown = true;
+            active = false;
+            oldWorker = worker;
+            worker = null;
+        }
+        if (oldWorker != null) oldWorker.shutdownNow();
+        if (!loaded) return;
+        try {
+            nativeUninstall();
+            state = "已卸载";
+        } catch (Throwable ignored) { }
+    }
+
+    static final int FLAG_ENABLE_FETCH = 1;
+    static final int FLAG_ATTACH_WORKERS = 2;
+
+    static void updateRoot(String secret, List<ScriptSpec> scripts) {
+        updateRoot(secret, scripts, 0);
+    }
+
+    static void updateRoot(String secret, List<ScriptSpec> scripts, int flags) {
+        if (!loaded || secret == null || secret.isEmpty()) return;
+        int n = scripts == null ? 0 : scripts.size();
+        String[] keys = new String[n];
+        byte[][] sources = new byte[n][];
+        byte[][] worlds = new byte[n][];
+        for (int i = 0; i < n; i++) {
+            ScriptSpec item = scripts.get(i);
+            keys[i] = item.key;
+            sources[i] = item.source == null ? new byte[0] : item.source.getBytes(StandardCharsets.UTF_8);
+            worlds[i] = item.worldName == null ? new byte[0] : item.worldName.getBytes(StandardCharsets.UTF_8);
+        }
+        try { nativeUpdateRoot(secret, keys, sources, worlds, flags); }
+        catch (Throwable ignored) { }
+    }
+
+    static void removeRoot(String secret) {
+        if (!loaded || secret == null || secret.isEmpty()) return;
+        try { nativeRemoveRoot(secret); }
+        catch (Throwable ignored) { }
+    }
+
+    static Map<String, String> takeInherited(String childSessionId) {
+        if (!loaded || !active || childSessionId == null || childSessionId.isEmpty()) return null;
+        try {
+            String[] flat = nativeTakeInherited(childSessionId);
+            if (flat == null) return null;
+            Map<String, String> map = new LinkedHashMap<>();
+            for (int i = 0; i + 1 < flat.length; i += 2) {
+                if (flat[i] != null && flat[i + 1] != null) map.put(flat[i], flat[i + 1]);
+            }
+            return map;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static native String nativePrepare();
+    private static native String nativeActivateOnUiThread();
+    private static native void nativeUninstall();
+    private static native void nativeUpdateRoot(String secret, String[] keys, byte[][] sourcesUtf8, byte[][] worldsUtf8, int flags);
+    private static native void nativeRemoveRoot(String secret);
+    private static native String[] nativeTakeInherited(String childSessionId);
+    private static native String nativeStatus();
+}

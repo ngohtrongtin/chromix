@@ -1,0 +1,79 @@
+# chromix
+
+**让官方 Android Chrome 用上桌面级扩展体验的 LSPosed 模块。**
+
+无需更换魔改浏览器，直接在原版 Google Chrome（`com.android.chrome`）中原生集成 **油猴用户脚本、uBlock Origin 广告拦截、外部下载器接管、原生网络隐私增强** 以及 **可选的本地 AI（MCP）控制**。
+
+---
+
+## 核心功能
+
+### 1. 油猴用户脚本（Userscripts）
+- **一键安装与管理**：浏览 Greasy Fork 等脚本站时直接拦截 `.user.js` 链接预览安装；支持本地导入、内置语法高亮编辑器、按站点开关与自定义排除规则。
+- **高兼容性运行**：参考 Violentmonkey 语义实现常用 `GM_*` / `GM.*` API（数据存储、跨域请求、文件下载、剪贴板、通知、标签页、菜单、Cookie 等），支持 `document-start` / `document-body` / `document-end`、页面/隔离环境以及同源/跨源 iframe。
+
+### 2. 广告拦截（基于 uBlock Origin 核心）
+- **开箱即用**：内置常用移动端广告拦截订阅源，支持自定义订阅、自定义规则与站点白名单一键放行。
+- **完整过滤能力**：支持网络请求拦截、URL 追踪参数清理（`removeparam`）、广告元素隐藏、内置重定向资源、Scriptlet 注入，以及**在网页中直接点选屏蔽元素**。
+
+### 3. Chrome 原生增强
+- **外部下载器接管**：拦截网页下载并转发给 ADM、1DM、Aria2 等第三方下载器，也可随时切回系统下载。
+- **禁用 WebRTC / 禁用 QUIC**：直接通过 Chromium 原生配置生效（阻止 WebRTC 非代理 UDP 泄露真实 IP，覆盖普通与无痕标签页；禁用 HTTP/3 QUIC 强制回退 TCP），不依赖脚本注入。
+- **原生界面融入**：所有入口直接嵌入 Chrome 设置、地址栏左侧网站控件与网页右上角 `⋮` 菜单，适配深浅色与 Material Design 3 风格。
+
+### 4. 分区备份与恢复
+- 将「用户脚本」「广告拦截」「Chrome 设置」打包导出为带清单的 ZIP 备份文件；恢复时支持先预览包内内容、按分区勾选，并自由选择**覆盖替换**或**合并导入**。
+
+### 5. 本地 AI 控制（MCP，默认关闭）
+- 可选开启本地 MCP 服务，让桌面或本机 AI 客户端控制 Chrome 普通标签页；支持 Streamable HTTP / SSE 或通过 `adb forward` + [tools/mcp_stdio.py](tools/mcp_stdio.py) 桥接。
+
+---
+
+## 运行环境
+
+| 项目 | 要求 |
+| :--- | :--- |
+| 目标浏览器 | Google Chrome（`com.android.chrome`） |
+| 设备架构 | `arm64-v8a` |
+| 系统版本 | Android 9.0 及以上（`minSdk 28`） |
+| Xposed 框架 | LSPosed（API 102） |
+| 最近验证版本 | Chrome `158.0.8127.107` |
+
+> chromix 在首次启动时通过离线 DEX 结构自动解析 Chrome 内部入口，不依赖硬编码混淆名，Chrome 常规升级后通常可自动适配。
+
+---
+
+## 快速上手
+
+1. 前往 **Releases** 下载安装 APK（正式版或开发版 Pre-release；开发版附带的 `debug` 包额外包含内置自动测试入口）。
+2. 打开 **LSPosed 管理器** → 启用 `chromix` → 作用域仅勾选 **Chrome（`com.android.chrome`）**。
+3. 强行停止并重新打开 Chrome。
+4. 在 Chrome 中使用：
+   - **全部设置与管理**：右上角 `⋮` → **设置** → **chromix**
+   - **当前网页快捷控制**：点击地址栏左侧的**网站控件**图标（或右上角 `⋮` 菜单）→ **用户脚本** / **广告拦截**
+
+---
+
+## 使用提示
+
+- **停用或卸载模块前**：如果你开启了「禁用 WebRTC」或「禁用 QUIC」，因为它们直接写入了 Chrome 原生配置，停用或卸载模块前请先在 **设置 → chromix → Chrome 设置** 中关闭对应开关以恢复默认。
+- **无痕模式**：用户脚本与广告拦截默认仅在普通标签页生效；原生「禁用 WebRTC」「禁用 QUIC」对普通与无痕标签页同时有效。
+- **排查问题**：Chrome 更新后如遇到入口异常，可在 **设置 → chromix → 调试** 中查看 **Hook 状态** 与 **模块日志**。
+
+---
+
+## 从源码构建
+
+```bash
+# 1. 构建并验证 Android 模块（含 arm64 原生桥接、JVM 单元测试与 Lint）
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+
+# 2. 重新打包并测试 uBlock Origin 广告拦截引擎
+cd adblock && node tools/bundle_android.mjs && npm run verify-vendor && npm test
+```
+
+---
+
+## 开源许可
+
+本项目基于 [GNU General Public License v3.0 or later](LICENSE.txt) 开源。第三方组件及许可声明详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [adblock/THIRD_PARTY_NOTICES.md](adblock/THIRD_PARTY_NOTICES.md)。

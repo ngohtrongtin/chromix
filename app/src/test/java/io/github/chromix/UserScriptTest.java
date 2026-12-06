@@ -1,0 +1,187 @@
+package io.github.chromix;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class UserScriptTest {
+    private UserScript parse(String rules) {
+        return UserScript.parse("// ==UserScript==\n// @name Test\n" + rules + "\n// ==/UserScript==\nvoid 0;");
+    }
+    @Test public void matchesOnlyHostBoundariesAndWebSchemes() {
+        UserScript script = parse("// @match *://*.example.com/*");
+        for (String url : new String[]{"https://example.com/", "http://a.example.com/path?q=1#part", "https://example.com:8443/"}) assertTrue(url, script.matches(url));
+        for (String url : new String[]{"https://evilexample.com/", "https://example.com.evil/", "https://user@example.com/", "file://example.com/a", "chrome://settings", "about:blank", "not a url", null}) assertFalse(url, script.matches(url));
+    }
+    @Test public void exclusionsOverrideBothKindsOfInclusion() {
+        UserScript s = parse("// @match https://example.com/*\n// @include https://other.test/*\n// @exclude *private*\n// @exclude-match *://example.com/admin/*");
+        assertTrue(s.matches("https://other.test/page"));
+        assertFalse(s.matches("https://other.test/private"));
+        assertFalse(s.matches("https://example.com/admin/users"));
+        assertFalse(s.matches("https://example.com/home#private"));
+    }
+    @Test public void pathsTreatRegexCharactersLiterallyAndIncludeQueries() {
+        UserScript s = parse("// @match https://example.com/a.b?x=*");
+        assertTrue(s.matches("https://example.com/a.b?x=3#here"));
+        assertFalse(s.matches("https://example.com/axb?x=3"));
+        assertFalse(s.matches("https://example.com/a.b"));
+    }
+    @Test public void regexIncludesSearchWholeUrlAndExclusionsTakePriority() {
+        UserScript script = parse("// @match https://other.test/*\n// @include /^https?:\\/\\/(?:www\\.)?example\\.com\\/items\\/\\d+(?:[?#].*)?$/\n"
+                + "// @exclude /[?&]private=1(?:&|#|$)/\n// @exclude /#blocked$/");
+        assertTrue(script.limitations.isEmpty());
+        assertTrue(script.matches("https://EXAMPLE.com/ITEMS/42?q=1#ok"));
+        assertTrue(script.matches("http://www.example.com/items/7"));
+        assertTrue(script.matches("https://other.test/page"));
+        assertFalse(script.matches("https://example.com/items/42?private=1"));
+        assertFalse(script.matches("https://other.test/page#BLOCKED"));
+        assertFalse(script.matches("https://example.com.evil/items/42"));
+        assertTrue(parse("// @include /example/").matches("https://other.test/example"));
+    }
+    @Test public void includeGlobsIgnoreAsciiCaseAndRetainFragmentWhileMatchPathsDoNot() {
+        assertTrue(parse("// @include https://example.com/PATH#TAB").matches("https://example.com/path#tab"));
+        assertFalse(parse("// @match https://example.com/PATH*").matches("https://example.com/path"));
+        assertTrue(parse("// @match https://example.com/path").matches("https://example.com/path#anything"));
+    }
+    @Test public void invalidOrUnsupportedRegexNeverDropsAnExclusion() {
+        for (String expression : new String[]{"/[/", "/(/", "/(?=secret)/", "/(?<=a)b/", "/(a)\\1/", "/(?i)a/", "/a++/", "/中文/", "/a{1001}/"}) {
+            UserScript script = parse("// @match *://*/*\n// @exclude " + expression);
+            assertFalse(expression, script.limitations.isEmpty());
+            assertFalse(expression, script.matches("https://example.com/public"));
+        }
+    }
+    @Test public void allUrlsStillExcludesInternalAndFilePages() {
+        UserScript s = parse("// @match <all_urls>");
+        assertTrue(s.matches("http://127.0.0.1:8765/probe.html"));
+        assertFalse(s.matches("file:///sdcard/private.html"));
+        assertFalse(s.matches("javascript:alert(1)"));
+    }
+    @Test public void unsupportedRunAtIsVisible() {
+        UserScript s = parse("// @match *://*/*\n// @run-at invalid-phase\n// @grant GM_xmlhttpRequest\n// @require https://example.com/a.js");
+        assertEquals(1, s.limitations.size());
+        assertTrue(parse("// @match *://*/*\n// @grant GM_registerMenuCommand").limitations.isEmpty());
+    }
+    @Test public void preloadsOnlyForReachableDocuments() {
+        String match = "// @match *://*/*\n";
+        for (String phase : new String[]{"document-start", "document-body", "document-end", "document-idle"}) {
+            String rules = match + "// @run-at " + phase;
+            UserScript allFrames = parse(rules);
+            assertTrue(phase, allFrames.runsInSubframes());
+            assertTrue(phase, allFrames.needsPreload());
+
+            UserScript topOnly = parse(rules + "\n// @noframes");
+            assertFalse(phase, topOnly.runsInSubframes());
+            assertTrue(phase, topOnly.needsPreload());
+        }
+        for (String realm : new String[]{"page", "auto"}) {
+            UserScript topOnly = parse(match + "// @noframes\n// @inject-into " + realm);
+            assertTrue(realm, topOnly.needsPreload());
+            assertFalse(realm, topOnly.runsInSubframes());
+        }
+    }
+    @Test public void selectsEarlyRegistrationAndRealPageWorldExplicitly() {
+        UserScript early = parse("// @match *://*/*\n// @run-at document-start");
+        assertTrue(early.limitations.isEmpty());
+        assertTrue(early.earlyRuntime()); assertFalse(early.pageWorld());
+        UserScript page = parse("// @match *://*/*\n// @grant unsafeWindow\n// @grant GM_getValue");
+        assertTrue(page.limitations.isEmpty());
+        assertTrue(page.earlyRuntime()); assertTrue(page.pageWorld());
+        assertTrue(parse("// @match *://*/*\n// @inject-into page").pageWorld());
+        assertFalse(parse("// @match *://*/*\n// @grant none").earlyRuntime());
+        assertFalse(parse("// @match *://*/*\n// @inject-into content").pageWorld());
+        UserScript contentUnsafe = parse("// @match *://*/*\n// @inject-into content\n// @grant unsafeWindow");
+        assertTrue(contentUnsafe.limitations.isEmpty());
+        assertFalse(contentUnsafe.pageWorld());
+        assertTrue(parse("// @match *://*/*\n// @inject-into auto").limitations.isEmpty());
+        assertTrue(parse("// @match *://*/*\n// @inject-into auto").autoWorld());
+        assertTrue(parse("// @match *://*/*\n// @inject-into auto").earlyRuntime());
+    }
+    @Test public void acceptsBodyPhaseAndPresenceBasedTopLevelAwait() {
+        UserScript body = parse("// @match *://*/*\n// @run-at document-body");
+        assertTrue(body.limitations.isEmpty()); assertTrue(body.earlyRuntime());
+        assertFalse(body.pageWorld()); assertEquals("document-body", body.info().get("runAt"));
+        assertFalse(body.topLevelAwait()); assertEquals(false, body.info().get("topLevelAwait"));
+        for (String declaration : new String[]{"// @top-level-await", "// @top-level-await true", "// @top-level-await false"}) {
+            // VM boolean metadata is enabled by presence, regardless of a trailing value.
+            UserScript script = parse("// @match *://*/*\n" + declaration);
+            assertTrue(script.limitations.isEmpty()); assertTrue(script.topLevelAwait());
+            assertEquals(true, script.info().get("topLevelAwait"));
+            assertFalse(script.earlyRuntime());
+        }
+        assertFalse(parse("// @match *://*/*\n// @unwrap\n// @top-level-await").limitations.isEmpty());
+    }
+    @Test public void acceptsExplicitWindowActionsAndKeepsGrantNoneExclusive() {
+        for (String name : new String[]{"window.close", "window.focus"}) {
+            UserScript script = parse("// @match https://example.test/*\n// @grant " + name);
+            assertTrue(script.limitations.isEmpty());
+            assertTrue(script.matches("https://example.test/"));
+            assertFalse(parse("// @match *://*/*\n// @grant none\n// @grant " + name).limitations.isEmpty());
+        }
+        assertTrue(parse("// @match *://*/*\n// @grant GM.close").limitations.isEmpty());
+        assertTrue(parse("// @match *://*/*\n// @grant GM.focus").limitations.isEmpty());
+    }
+    @Test public void unknownGrantsRemainMetadataWithoutBlockingSupportedScriptFeatures() {
+        UserScript script = parse("// @match https://example.test/*\n// @grant GM_setValue\n// @grant GM_futureApi\n// @grant GM.futureApi");
+        assertTrue(script.limitations.isEmpty());
+        assertTrue(script.matches("https://example.test/page"));
+        assertTrue(script.values("grant").contains("GM_futureApi"));
+        assertFalse(UserScript.GRANTS.contains("GM_futureApi"));
+        assertTrue(UserScript.GRANTS.contains("GM.xmlhttpRequest"));
+    }
+    @Test public void parsesBomCrLfAndRepeatedRules() {
+        UserScript s = UserScript.parse("\ufeff// ==UserScript==\r\n// @name 示例\r\n// @match https://a.test/*\r\n// @match https://b.test/*\r\n// ==/UserScript==");
+        assertEquals("示例", s.name); assertEquals(2, s.values("match").size());
+        assertEquals("document-idle", s.runAt);
+    }
+    @Test public void acceptsLeadingCommentsAndMatchHostWildcards() {
+        UserScript s = UserScript.parse("/* globals jQuery, $, Vue */\n// eslint-disable\n// ==UserScript==\n"
+                + "// @name HTML5视频播放工具\n// @match https://video.sina.*/*\n// @match https://lemonlive*/*\n"
+                + "// @match https://*.google.*/*\n// @inject-into content\n// @grant unsafeWindow\n// ==/UserScript==\nvoid 0;");
+        assertEquals("HTML5视频播放工具", s.name);
+        assertTrue(s.limitations.isEmpty());
+        assertFalse(s.pageWorld());
+        assertTrue(s.matches("https://video.sina.com.cn/v/1"));
+        assertFalse(s.matches("https://video.sinaevil.com/v/1"));
+        assertTrue(s.matches("https://lemonlive.tv/room/1"));
+        assertFalse(s.matches("https://evillemonlive.tv/room/1"));
+        assertTrue(s.matches("https://www.google.co.jp/search"));
+        assertFalse(s.matches("https://evilgoogle.com/search"));
+    }
+    @Test public void rejectsMissingMetadataUnboundedScopeAndInvalidHosts() {
+        for (String rules : new String[]{"", "// @match *://*example.com/*", "// @match https://example.com:80/*", "// @match invalid", "// @match https://user@example.com/*"}) {
+            assertThrows(IllegalArgumentException.class, () -> parse(rules));
+        }
+        assertThrows(IllegalArgumentException.class, () -> UserScript.parse("alert(1)"));
+        assertThrows(IllegalArgumentException.class, () -> UserScript.parse("// ==UserScript==\n// @name X"));
+    }
+    @Test public void enforcesUtf8SizeLimit() {
+        assertThrows(IllegalArgumentException.class, () -> parse("// @match *://*/*\n// " + "中".repeat(UserScript.MAX_BYTES / 3)));
+    }
+    @Test public void sameDocumentRequiresExactOrigin() {
+        assertTrue(UserScript.sameOrigin("https://EXAMPLE.com/a", "https://example.com:443/b?q=1#x"));
+        assertTrue(UserScript.sameOrigin("http://localhost:8767/a", "http://localhost:8767/b"));
+        for (String url : new String[]{"http://example.com/a", "https://example.com:444/a", "https://evil.example.com/", "https://user@example.com/", "about:blank"}) {
+            assertFalse(url, UserScript.sameOrigin("https://example.com/a", url));
+        }
+    }
+    @Test public void exposesMetadataAliasesAndResourceDeclarations() {
+        UserScript script = parse("// @match *://*/*\n// @grant window.onurlchange\n// @author Author\n// @resource css https://example.com/a.css\n// @exclude-match https://example.com/private*\n// @noframes\n// @inject-into content\n// @require data:,void%200;\n// @connect api.test\n// @tag example\n// @tag tools\n// @homepageURL https://example.com/home\n// @supportURL https://example.com/support");
+        assertTrue(script.limitations.isEmpty());
+        java.util.Map<String, Object> info = script.info();
+        assertEquals(info.get("grant"), info.get("grants"));
+        assertEquals("Author", info.get("author"));
+        assertEquals(true, info.get("noframes"));
+        assertEquals(java.util.List.of("https://example.com/private*"), info.get("excludeMatches"));
+        assertEquals(info.get("matches"), info.get("match"));
+        assertEquals(info.get("includes"), info.get("include"));
+        assertEquals(info.get("excludes"), info.get("exclude"));
+        assertEquals(info.get("excludeMatches"), info.get("excludeMatch"));
+        assertEquals(info.get("excludeMatches"), info.get("exclude-match"));
+        assertEquals("content", info.get("injectInto"));
+        assertEquals(java.util.List.of("data:,void%200;"), info.get("require"));
+        assertEquals(java.util.List.of("api.test"), info.get("connect"));
+        assertEquals(java.util.List.of("example", "tools"), info.get("tag"));
+        assertEquals("https://example.com/home", info.get("homepageURL"));
+        assertEquals("https://example.com/support", info.get("supportURL"));
+        assertEquals(java.util.List.of(java.util.Map.of("name", "css", "url", "https://example.com/a.css")), info.get("resources"));
+    }
+}

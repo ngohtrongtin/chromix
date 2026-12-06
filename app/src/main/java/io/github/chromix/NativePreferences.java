@@ -1,0 +1,372 @@
+package io.github.chromix;
+
+import android.content.Context;
+import android.graphics.Typeface;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.CompoundButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+
+/** Chrome-like settings groups built solely from Android framework Views. */
+final class NativePreferences {
+    final Object screen = new Object();
+    final LinearLayout contents;
+    final View root;
+    private final android.app.Activity activity;
+    private final Context context;
+    private final Consumer<String> navigate;
+    private final List<Row> choices = new ArrayList<>();
+    private Group defaultGroup;
+
+    NativePreferences(ChromeSettingsPages.Page page, Consumer<String> navigate) {
+        this.activity = page.activity;
+        this.navigate = navigate;
+        context = NativeUi.settingsContext(page.activity);
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(NativeUi.surface(context));
+        scroll.setVerticalScrollbarPosition(View.SCROLLBAR_POSITION_RIGHT);
+        scroll.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
+        contents = new LinearLayout(context); contents.setOrientation(LinearLayout.VERTICAL);
+        if (HookStatus.isReloadDeferred()) {
+            LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(-1, -2);
+            bannerLp.bottomMargin = dp(12);
+            contents.addView(NativeUi.reloadDeferredBanner(context), bannerLp);
+        }
+        scroll.addView(contents, new ScrollView.LayoutParams(-1, -2));
+        root = NativeScriptUi.settingsFrame(context, scroll,
+                (left, right) -> contents.setPadding(left, dp(12), right, dp(16)));
+        Runnable save = page.saveState;
+        page.saveState = () -> { save.run(); page.args.putInt("native_scroll_y", scroll.getScrollY()); };
+        scroll.post(() -> scroll.scrollTo(0, page.args.getInt("native_scroll_y")));
+    }
+
+    private int dp(int value) { return NativeUi.dp(context, value); }
+    private Group group(Object parent) {
+        if (parent != screen) return (Group) parent;
+        if (defaultGroup == null) defaultGroup = newGroup();
+        return defaultGroup;
+    }
+    private Group newGroup() {
+        Group group = new Group(context);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(16); contents.addView(group, params);
+        return group;
+    }
+    Object category(String title) {
+        defaultGroup = null;
+        TextView heading = label(title, 14, NativeUi.accent(context));
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading.setPaddingRelative(dp(16), dp(12), dp(16), dp(8));
+        heading.setAccessibilityHeading(true);
+        contents.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+        return newGroup();
+    }
+    Object row(Object parent, String title, String summary, Runnable action) {
+        Row row = new Row(title, summary);
+        if (action != null) {
+            NativeUi.selectable(row);
+            row.setOnClickListener(view -> {
+                try { action.run(); }
+                catch (RuntimeException failure) { NativeUi.snackbar(row, "操作失败：" + failure.getMessage(), null, null); }
+            });
+        }
+        group(parent).append(row);
+        return row;
+    }
+    Object link(Object parent, String title, String summary, String route) {
+        return row(parent, title, summary, () -> navigate.accept(route));
+    }
+    void summary(Object row, String value) { ((Row) row).summary(value); }
+    void checked(Object row, boolean checked) { ((Row) row).checked(checked); }
+    void refreshChoices() { for (Row row : choices) row.checked(row.value.getAsBoolean()); }
+
+    DropDown dropdown(Object parent, String title, Consumer<Integer> change) {
+        return new DropDown(parent, title, change);
+    }
+
+    final class DropDown {
+        record Option(String title, String subtitle, android.graphics.drawable.Drawable icon) { }
+
+        private final Row row;
+        private final String title;
+        private final Consumer<Integer> change;
+        private final TextView valueView;
+        private final List<Option> options = new ArrayList<>();
+        private String dialogSubtitle = "";
+        private int selected = -1;
+
+        DropDown(Object parent, String title, Consumer<Integer> change) {
+            this.title = title;
+            this.change = change;
+            row = new Row(title, "");
+            valueView = label("", 14, NativeUi.color(context, android.R.attr.textColorSecondary));
+            valueView.setSingleLine(true);
+            valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            valueView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(-2, -2);
+            valLp.setMarginStart(dp(12));
+            row.addView(valueView, valLp);
+
+            View chevron = AboutPage.chevronView(context, NativeUi.color(context, android.R.attr.textColorSecondary));
+            LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+            chevLp.setMarginStart(dp(4));
+            row.addView(chevron, chevLp);
+
+            NativeUi.selectable(row);
+            row.setOnClickListener(view -> showPicker());
+            group(parent).append(row);
+        }
+
+        void dialogSubtitle(String text) {
+            this.dialogSubtitle = text == null ? "" : text;
+        }
+
+        void options(List<Option> items, int index) {
+            options.clear();
+            options.addAll(items);
+            selected = index;
+            String current = (index >= 0 && index < options.size()) ? options.get(index).title() : "";
+            valueView.setText(current);
+            row.setContentDescription(current.isEmpty() ? title : title + "，" + current);
+        }
+
+        private void showPicker() {
+            if (options.isEmpty() || activity.isFinishing() || activity.isDestroyed()) return;
+            android.app.Dialog dialog = new android.app.Dialog(NativeUi.settingsContext(activity));
+            dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+            Context ctx = dialog.getContext();
+            NativeUi material = new NativeUi();
+            LinearLayout box = NativeUi.dialogContainer(ctx);
+            box.addView(NativeUi.dialogTitle(ctx, title, false), new LinearLayout.LayoutParams(-1, -2));
+            if (!dialogSubtitle.isEmpty()) {
+                TextView sub = NativeUi.dialogBody(ctx, dialogSubtitle, false);
+                LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+                subLp.topMargin = dp(4);
+                box.addView(sub, subLp);
+            }
+
+            ScrollView scroll = NativeUi.boundedScroll(ctx, .62f);
+            LinearLayout list = new LinearLayout(ctx);
+            list.setOrientation(LinearLayout.VERTICAL);
+            int total = options.size();
+            int iconSize = dp(36);
+            for (int i = 0; i < total; i++) {
+                final int idx = i;
+                Option option = options.get(idx);
+                boolean isSelected = idx == selected;
+
+                LinearLayout item = new LinearLayout(ctx);
+                item.setOrientation(LinearLayout.HORIZONTAL);
+                item.setGravity(Gravity.CENTER_VERTICAL);
+                item.setMinimumHeight(dp(60));
+                item.setPaddingRelative(dp(16), dp(12), dp(16), dp(12));
+                item.setBackground(NativeUi.groupedItemShape(ctx,
+                        isSelected ? NativeUi.secondaryContainer(ctx) : NativeUi.groupSurface(ctx), i, total));
+                item.setClipToOutline(true);
+                NativeUi.selectable(item, 0);
+                item.setContentDescription(option.title()
+                        + (option.subtitle().isEmpty() ? "" : "，" + option.subtitle())
+                        + (isSelected ? "，已选中" : ""));
+
+                if (option.icon() != null) {
+                    android.widget.ImageView iconView = new android.widget.ImageView(ctx);
+                    iconView.setImageDrawable(option.icon());
+                    iconView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                    iconView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+                    iconLp.setMarginEnd(dp(14));
+                    item.addView(iconView, iconLp);
+                } else {
+                    android.widget.FrameLayout badge = new android.widget.FrameLayout(ctx);
+                    badge.setBackground(NativeUi.shape(ctx,
+                            isSelected ? NativeUi.accent(ctx) : NativeUi.surfaceHighest(ctx), 10));
+                    badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    android.widget.ImageView glyph = new android.widget.ImageView(ctx);
+                    ChromeUiIcon drawable = new ChromeUiIcon(ctx, "下载");
+                    drawable.setTint(isSelected ? NativeUi.onAccent(ctx) : NativeUi.accent(ctx));
+                    glyph.setImageDrawable(drawable);
+                    int glyphPx = dp(22);
+                    badge.addView(glyph, new android.widget.FrameLayout.LayoutParams(glyphPx, glyphPx, Gravity.CENTER));
+                    LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+                    iconLp.setMarginEnd(dp(14));
+                    item.addView(badge, iconLp);
+                }
+
+                LinearLayout copy = new LinearLayout(ctx);
+                copy.setOrientation(LinearLayout.VERTICAL);
+                TextView name = new TextView(ctx);
+                name.setText(option.title());
+                name.setTextSize(15);
+                name.setTextColor(isSelected ? NativeUi.onSecondaryContainer(ctx)
+                        : NativeUi.color(ctx, android.R.attr.textColorPrimary));
+                name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                copy.addView(name, new LinearLayout.LayoutParams(-1, -2));
+
+                if (!option.subtitle().isEmpty()) {
+                    TextView detail = new TextView(ctx);
+                    detail.setText(option.subtitle());
+                    detail.setTextSize(12);
+                    detail.setTextColor(isSelected ? NativeUi.onSecondaryContainer(ctx)
+                            : NativeUi.color(ctx, android.R.attr.textColorSecondary));
+                    if (isSelected) detail.setAlpha(0.82f);
+                    detail.setSingleLine(true);
+                    detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-1, -2);
+                    detailLp.topMargin = dp(2);
+                    copy.addView(detail, detailLp);
+                }
+                item.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+
+                android.widget.FrameLayout radio = new android.widget.FrameLayout(ctx);
+                radio.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                int radioSize = dp(20);
+                android.graphics.drawable.GradientDrawable ring = NativeUi.shape(ctx, android.graphics.Color.TRANSPARENT, 10);
+                ring.setStroke(dp(2), isSelected ? NativeUi.accent(ctx) : NativeUi.outlineVariant(ctx));
+                radio.setBackground(ring);
+                if (isSelected) {
+                    View dot = new View(ctx);
+                    dot.setBackground(NativeUi.shape(ctx, NativeUi.accent(ctx), 5));
+                    int dotSize = dp(10);
+                    radio.addView(dot, new android.widget.FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER));
+                }
+                LinearLayout.LayoutParams radioLp = new LinearLayout.LayoutParams(radioSize, radioSize);
+                radioLp.setMarginStart(dp(12));
+                item.addView(radio, radioLp);
+
+                item.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    if (idx != selected) {
+                        selected = idx;
+                        valueView.setText(option.title());
+                        try { change.accept(idx); }
+                        catch (RuntimeException failure) { NativeUi.snackbar(row, "设置保存失败", null, null); }
+                    }
+                });
+                LinearLayout.LayoutParams optLp = new LinearLayout.LayoutParams(-1, -2);
+                if (i > 0) optLp.topMargin = dp(3);
+                list.addView(item, optLp);
+            }
+            scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, -2, 1);
+            scrollLp.topMargin = dp(16);
+            box.addView(scroll, scrollLp);
+
+            LinearLayout footer = new LinearLayout(ctx);
+            footer.setGravity(Gravity.END);
+            LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(-1, -2);
+            footLp.topMargin = dp(20);
+            android.widget.Button cancel = material.tonalButton(ctx);
+            cancel.setText("取消");
+            cancel.setOnClickListener(v -> dialog.dismiss());
+            footer.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
+            box.addView(footer, footLp);
+
+            NativeUi.presentDialog(activity, dialog, box, 420);
+        }
+    }
+
+    Object linkToggle(Object parent, String title, String summary, Runnable open,
+            BooleanSupplier value, Consumer<Boolean> change) {
+        Row row = (Row) row(parent, title, summary, open);
+        View divider = new View(context);
+        divider.setBackgroundColor((NativeUi.color(context, android.R.attr.textColorSecondary) & 0xffffff) | 0x30000000);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(24));
+        params.setMarginStart(dp(12)); params.setMarginEnd(dp(12)); row.addView(divider, params);
+        bind(row, new NativeUi().toggle(context), title, value, change);
+        return row;
+    }
+    Object toggle(Object parent, String title, String summary, BooleanSupplier value, Consumer<Boolean> change) {
+        return choice(parent, title, summary, value, change, new NativeUi().toggle(context));
+    }
+    private Row choice(Object parent, String title, String summary, BooleanSupplier value,
+            Consumer<Boolean> change, CompoundButton control) {
+        Row row = (Row) row(parent, title, summary, control::toggle);
+        // The whole row is one accessible checkable target; the visual control shares it.
+        control.setFocusable(false); control.setClickable(false);
+        control.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(control.getAccessibilityClassName());
+                info.setCheckable(true); info.setChecked(control.isChecked());
+            }
+        });
+        bind(row, control, title, value, change);
+        return row;
+    }
+    private void bind(Row row, CompoundButton control, String title, BooleanSupplier value, Consumer<Boolean> change) {
+        row.control = control; row.value = value;
+        control.setContentDescription(title); row.checked(value.getAsBoolean());
+        control.setOnCheckedChangeListener((button, checked) -> {
+            if (row.syncing) return;
+            try { change.accept(checked); }
+            catch (RuntimeException failure) { NativeUi.snackbar(row, "设置保存失败", null, null); }
+            finally { row.checked(value.getAsBoolean()); }
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.setMarginStart(dp(8)); row.addView(control, params);
+        choices.add(row);
+    }
+
+    private TextView label(String value, int size, int color) {
+        TextView label = new TextView(context); label.setText(value);
+        label.setTextSize(size); label.setTextColor(color);
+        return label;
+    }
+    private final class Row extends LinearLayout {
+        final TextView description;
+        CompoundButton control;
+        BooleanSupplier value;
+        boolean syncing;
+        Row(String title, String summary) {
+            super(context); setOrientation(HORIZONTAL); setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(64)); setPaddingRelative(dp(16), dp(12), dp(16), dp(12));
+            setClipToOutline(true);
+            LinearLayout labels = new LinearLayout(context); labels.setOrientation(VERTICAL);
+            labels.addView(label(title, 16, NativeUi.color(context, android.R.attr.textColorPrimary)), new LayoutParams(-1, -2));
+            description = label("", 14, NativeUi.color(context, android.R.attr.textColorSecondary));
+            description.setPadding(0, dp(4), 0, 0); labels.addView(description, new LayoutParams(-1, -2));
+            addView(labels, new LayoutParams(0, -2, 1)); summary(summary);
+        }
+        void summary(String value) {
+            if (!android.text.TextUtils.equals(description.getText(), value)) description.setText(value);
+            description.setVisibility(value == null || value.isEmpty() ? GONE : VISIBLE);
+        }
+        void checked(boolean value) {
+            if (control == null) return;
+            syncing = true;
+            try { control.setChecked(value); }
+            finally { syncing = false; }
+        }
+    }
+    private static final class Group extends LinearLayout {
+        Group(Context context) { super(context); setOrientation(VERTICAL); }
+        void append(View row) {
+            LayoutParams params = new LayoutParams(-1, -2);
+            addView(row, params);
+            restyle();
+        }
+        void restyle() {
+            List<View> visible = new ArrayList<>();
+            for (int i = 0; i < getChildCount(); i++) if (getChildAt(i).getVisibility() != View.GONE) visible.add(getChildAt(i));
+            for (int i = 0; i < visible.size(); i++) {
+                View row = visible.get(i);
+                LayoutParams params = (LayoutParams) row.getLayoutParams();
+                params.topMargin = NativeUi.dp(getContext(), i == 0 ? 0 : 2);
+                row.setLayoutParams(params);
+                row.setBackground(NativeUi.groupedItemShape(
+                        getContext(), NativeUi.groupSurface(getContext()), i, visible.size()));
+            }
+        }
+    }
+}

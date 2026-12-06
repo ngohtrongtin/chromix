@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package io.github.chromix;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public final class AdBlockCapabilitiesTest {
+
+    @Test public void mainFrameRemoveparamUses307RedirectAndStrictBlockEmitsSafeInterstitial() throws Exception {
+        JSONObject req = new JSONObject()
+                .put("url", "https://news.example/article?utm_source=ad&id=42")
+                .put("method", "GET")
+                .put("type", "main_frame");
+        JSONObject rewriteDecision = new JSONObject()
+                .put("action", "rewrite")
+                .put("reason", "removeparam")
+                .put("rewriteURL", "https://news.example/article?id=42");
+        AdBlockRequestAction rewrite = AdBlockRequestAction.create("req-1", req, rewriteDecision, "");
+        assertEquals("Fetch.fulfillRequest", rewrite.method);
+        assertEquals("rewritten", rewrite.outcome);
+        assertEquals(307, rewrite.params.getInt("responseCode"));
+        assertTrue(rewrite.params.getJSONArray("responseHeaders").toString().contains("https://news.example/article?id=42"));
+
+        JSONObject blockDecision = new JSONObject()
+                .put("action", "block")
+                .put("rule", "||malware.example^$document");
+        AdBlockRequestAction blocked = AdBlockRequestAction.strictBlock(
+                "req-2", "https://malware.example/p?x=<script>",
+                "https://malware.example/p?x=%3Cscript%3E&__cpab=tok", blockDecision);
+        assertEquals("Fetch.fulfillRequest", blocked.method);
+        assertEquals("blocked", blocked.outcome);
+        assertEquals(200, blocked.params.getInt("responseCode"));
+        String headers = blocked.params.getJSONArray("responseHeaders").toString();
+        assertTrue(headers.contains("script-src 'none'"));
+        String html = new String(java.util.Base64.getDecoder().decode(blocked.params.getString("body")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(html.contains("<script>"));
+        assertTrue(html.contains("malware.example"));
+        assertTrue(html.contains("__cpab=tok"));
+    }
+
+    @Test public void responseModifyAddsCspPermissionsAndStripsTargetHeaders() throws Exception {
+        JSONArray orig = new JSONArray()
+                .put(new JSONObject().put("name", "Content-Type").put("value", "text/html"))
+                .put(new JSONObject().put("name", "X-Pingback").put("value", "https://example.invalid/ping"))
+                .put(new JSONObject().put("name", "X-Frame-Options").put("value", "DENY"))
+                .put(new JSONObject().put("name", "Server").put("value", "nginx"));
+        JSONObject mods = new JSONObject()
+                .put("csp", new JSONArray().put("script-src 'self'"))
+                .put("permissions", new JSONArray().put("geolocation=()"))
+                .put("removeHeaders", new JSONArray().put("x-pingback").put("x-frame-options"));
+        AdBlockRequestAction action = AdBlockRequestAction.responseModify("req-3", orig, mods,
+                new JSONObject().put("action", "allow"));
+        assertEquals("Fetch.continueResponse", action.method);
+        assertEquals("modified", action.outcome);
+        assertEquals(200, action.params.getInt("responseCode"));
+        String out = action.params.getJSONArray("responseHeaders").toString();
+        assertTrue(out.contains("Content-Type"));
+        assertTrue(out.contains("Server"));
+        assertTrue(out.contains("X-Frame-Options"));
+        assertFalse(out.contains("X-Pingback"));
+        assertTrue(out.contains("Content-Security-Policy"));
+        assertTrue(out.contains("script-src 'self'"));
+        assertTrue(out.contains("Permissions-Policy"));
+        assertTrue(out.contains("geolocation=()"));
+
+        JSONArray h2 = new JSONArray().put(new JSONObject().put("name", ":status").put("value", "302"))
+                .put(new JSONObject().put("name", "Location").put("value", "https://example.org/"));
+        AdBlockRequestAction redir = AdBlockRequestAction.responseModify("req-4", 302, "Found", h2, mods,
+                new JSONObject().put("action", "allow"));
+        assertEquals(302, redir.params.getInt("responseCode"));
+        assertEquals("Found", redir.params.getString("responsePhrase"));
+        assertFalse(redir.params.getJSONArray("responseHeaders").toString().contains(":status"));
+    }
+
+    @Test
+    public void pageLogMapsAllNewResourceTypes() {
+        assertEquals("主页面", AdBlockPageLogPage.typeLabel("main_frame"));
+        assertEquals("弹窗", AdBlockPageLogPage.typeLabel("popup"));
+        assertEquals("背后弹窗", AdBlockPageLogPage.typeLabel("popunder"));
+        assertEquals("WebSocket", AdBlockPageLogPage.typeLabel("websocket"));
+        assertEquals("插件对象", AdBlockPageLogPage.typeLabel("object"));
+        assertEquals("脚本", AdBlockPageLogPage.typeLabel("script"));
+        assertEquals("网络请求", AdBlockPageLogPage.typeLabel("unknown"));
+    }
+}
