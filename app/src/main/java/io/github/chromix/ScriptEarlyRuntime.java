@@ -236,7 +236,7 @@ public final class ScriptEarlyRuntime {
         return !closed && c != null && c.busy;
     }
 
-    static long reconnectBackoffMs(boolean starting, boolean warmingUp, int failureStreak) {
+    public static long reconnectBackoffMs(boolean starting, boolean warmingUp, int failureStreak) {
         if (starting) return 80L;
         if (warmingUp) return 250L;
         if (failureStreak <= 1) return 300L;
@@ -300,7 +300,7 @@ public final class ScriptEarlyRuntime {
                 + (c.failure == null ? "" : "；错误=" + c.failure);
     }
 
-    static String formatJsException(String session, JSONObject details) {
+    public static String formatJsException(String session, JSONObject details) {
         String text = details.optString("text", "Uncaught");
         JSONObject ex = details.optJSONObject("exception");
         String desc = ex == null ? "" : ex.optString("description");

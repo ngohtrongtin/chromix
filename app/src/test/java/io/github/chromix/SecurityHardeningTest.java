@@ -1,6 +1,9 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.adblock.AdBlockConfig;
+import io.github.chromix.adblock.AdBlockRequestAction;
 import io.github.chromix.core.SafeNetworkDns;
 import org.json.JSONArray;
 import org.json.JSONObject;

@@ -1,6 +1,8 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.adblock.AdBlockTestFixture;
 import io.github.chromix.core.ReloadWorkers;
 import java.io.*;
 import java.net.*;
@@ -10,8 +12,8 @@ import java.util.concurrent.*;
 import org.json.JSONObject;
 
 /** Ephemeral fixture server. It accepts no commands, file names or test results from HTTP. */
-final class ScriptTestServer implements AutoCloseable {
-    static final String PREFIX = "/__chrome_userscripts_selftest/";
+public final class ScriptTestServer implements AutoCloseable {
+    public static final String PREFIX = "/__chrome_userscripts_selftest/";
     private final ServerSocket listener;
     private final AdBlockTestFixture adblock;
     private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
@@ -19,13 +21,13 @@ final class ScriptTestServer implements AutoCloseable {
             new ArrayBlockingQueue<>(8), runnable -> {
                 Thread thread = ReloadWorkers.thread(runnable, "userscript-test-http"); thread.setDaemon(true); return thread;
             });
-    final String root, origin, path;
-    volatile boolean ready;
+    public final String root, origin, path;
+    public volatile boolean ready;
     private volatile boolean closed;
 
-    ScriptTestServer() throws IOException { this(null); }
+    public ScriptTestServer() throws IOException { this(null); }
 
-    ScriptTestServer(AdBlockTestFixture adblock) throws IOException {
+    public ScriptTestServer(AdBlockTestFixture adblock) throws IOException {
         this.adblock = adblock;
         listener = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
         path = PREFIX + UUID.randomUUID() + "/";
@@ -35,7 +37,7 @@ final class ScriptTestServer implements AutoCloseable {
         thread.setDaemon(true); thread.start();
     }
 
-    static boolean reserved(String address) {
+    public static boolean reserved(String address) {
         if (address == null) return false;
         try {
             URI uri = URI.create(address);
@@ -44,7 +46,7 @@ final class ScriptTestServer implements AutoCloseable {
         } catch (IllegalArgumentException ignored) { return false; }
     }
 
-    boolean owns(String address) {
+    public boolean owns(String address) {
         if (!reserved(address)) return false;
         URI uri = URI.create(address);
         return uri.getRawAuthority().equals("127.0.0.1:" + listener.getLocalPort())

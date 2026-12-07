@@ -2,6 +2,11 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.mcp.BrowserMcpBridge;
+import io.github.chromix.mcp.ChromeMcpHost;
+import io.github.chromix.mcp.McpSettings;
+import io.github.chromix.mcp.ScriptMcp;
 import io.github.chromix.host.ChromeHost;
 import io.github.chromix.host.ChromeHostResolver;
 import io.github.chromix.host.HostReflection;

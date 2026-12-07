@@ -2,6 +2,9 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.mcp.BrowserMcpBridge;
+import io.github.chromix.mcp.ScriptMcp;
 import io.github.chromix.host.HookStatus;
 import android.app.Activity;
 import android.app.Dialog;

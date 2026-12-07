@@ -2,6 +2,8 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.adblock.AdBlockService;
 import io.github.chromix.host.ChromeHostResolver;
 import io.github.chromix.host.HookInstaller;
 import io.github.chromix.host.HookStatus;

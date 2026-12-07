@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.adblock.AdBlockPageLog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -22,7 +24,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /** Current-page records use their own history and do not expose module-log controls. */
-final class AdBlockPageLogPage extends LinearLayout {
+public final class AdBlockPageLogPage extends LinearLayout {
     final View root;
     private final NativeUi material;
     private final AdBlockPageLog log;
@@ -152,7 +154,7 @@ final class AdBlockPageLogPage extends LinearLayout {
         list.setSelectionFromTop(position, position == 0 ? 0 : offset);
     }
 
-    static String typeLabel(String type) {
+    public static String typeLabel(String type) {
         return switch (type == null ? "" : type) {
             case "main_frame" -> "主页面";
             case "popup" -> "弹窗";

@@ -1,6 +1,6 @@
 package io.github.chromix.core;
 
-import io.github.chromix.AdBlockLogDetails;
+import io.github.chromix.adblock.AdBlockLogDetails;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import static io.github.chromix.core.ModuleLog.Source.*;

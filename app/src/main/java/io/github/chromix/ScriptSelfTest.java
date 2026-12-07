@@ -2,6 +2,8 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.adblock.AdBlockSelfTest;
 import io.github.chromix.host.ChromeHost;
 import io.github.chromix.host.NativeDevToolsBridge;
 import io.github.chromix.core.ChromixPolicy;
@@ -24,7 +26,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /** Explicit, local diagnostics using the production engine and a separate in-memory store. */
-final class ScriptSelfTest {
+public final class ScriptSelfTest {
     enum Group {
         ALL("全部用例", "all"),
         CORE("基础注入、Page 与 CSP", "core"),
@@ -142,20 +144,20 @@ final class ScriptSelfTest {
         return failed;
     }
 
-    static final class Result {
-        final String status, detail;
-        final long durationMs;
-        Result(String status, String detail) { this(status, detail, -1L); }
-        Result(String status, String detail, long durationMs) {
+    public static final class Result {
+        public final String status, detail;
+        public final long durationMs;
+        public Result(String status, String detail) { this(status, detail, -1L); }
+        public Result(String status, String detail, long durationMs) {
             this.status = status; this.detail = detail; this.durationMs = durationMs;
         }
-        String label() {
+        public String label() {
             return switch (status) {
                 case "passed" -> "通过"; case "failed" -> "失败"; case "skipped" -> "未覆盖";
                 case "cancelled" -> "已停止"; default -> "待运行";
             };
         }
-        String labelWithDuration() {
+        public String labelWithDuration() {
             if (durationMs < 0 || !("passed".equals(status) || "failed".equals(status))) return label();
             return label() + " (" + durationMs + " ms)";
         }

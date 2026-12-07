@@ -1,6 +1,6 @@
 package io.github.chromix.core;
 
-import io.github.chromix.AdBlockConfig;
+import io.github.chromix.adblock.AdBlockConfig;
 import io.github.chromix.ScriptStore;
 import org.junit.Test;
 import java.io.*;

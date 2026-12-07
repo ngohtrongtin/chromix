@@ -2,6 +2,10 @@ package io.github.chromix;
 
 
 
+
+
+import io.github.chromix.mcp.McpSettings;
+import io.github.chromix.adblock.AdBlockConfig;
 import io.github.chromix.host.ChromeNetworkPolicy;
 import io.github.chromix.core.BackupArchive;
 import io.github.chromix.core.DownloadRequest;
@@ -41,7 +45,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
     private volatile java.util.Map<String, Entry> cachedById;
     long configurationRevision() { return scriptRevision.get() + valuesRevision; }
     long scriptConfigurationRevision() { return scriptRevision.get(); }
-    long adBlockRevision() { return adBlockRevision.get(); }
+    public long adBlockRevision() { return adBlockRevision.get(); }
     private void invalidateEntries() { cachedEntries = null; cachedById = null; }
 
     List<String> disabledSites(String id) {
@@ -490,7 +494,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
     }
 
     /** Compare and update under the same SQLite transaction as backup restoration. */
-    synchronized void updateAdBlockField(String field, Object value, String expected, java.util.function.BooleanSupplier active) throws JSONException {
+    public synchronized void updateAdBlockField(String field, Object value, String expected, java.util.function.BooleanSupplier active) throws JSONException {
         SQLiteDatabase db = getWritableDatabase(); db.beginTransaction();
         AdBlockConfig next = null;
         try {

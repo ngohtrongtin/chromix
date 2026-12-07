@@ -1,13 +1,13 @@
 package io.github.chromix;
 
 /** Encode JSON embedded in JavaScript, before that JavaScript is sent as a CDP source string. */
-final class ScriptSource {
+public final class ScriptSource {
     private static final char[] HEX = "0123456789abcdef".toCharArray();
     private ScriptSource() {}
 
     // The input must already be JSON, not arbitrary JavaScript. Escaping the outer CDP JSON
     // is too late: Chrome decodes it and still converts the entire source through STRING16.
-    static String asciiJson(String json) {
+    public static String asciiJson(String json) {
         int first = 0;
         while (first < json.length() && json.charAt(first) <= 0x7f) first++;
         if (first == json.length()) return json;
@@ -22,7 +22,7 @@ final class ScriptSource {
         return out.toString();
     }
 
-    static String requireAscii(String source) {
+    public static String requireAscii(String source) {
         for (int i = 0; i < source.length(); i++) if (source.charAt(i) > 0x7f)
             throw new IllegalStateException("预注册配置未正确转义，已停止发送以避免浏览器无响应");
         return source;

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.adblock.AdBlockLists;
+import io.github.chromix.adblock.AdBlockPresets;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;

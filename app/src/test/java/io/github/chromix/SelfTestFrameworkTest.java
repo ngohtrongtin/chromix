@@ -1,5 +1,9 @@
 package io.github.chromix;
 
+
+import io.github.chromix.adblock.AdBlockPageLog;
+import io.github.chromix.adblock.AdBlockSelfTest;
+import io.github.chromix.adblock.AdBlockSelfTestRecords;
 import java.util.*;
 import org.json.JSONObject;
 import org.junit.Test;
