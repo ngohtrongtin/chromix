@@ -22,7 +22,7 @@ test('real Chrome consumes native replacement responses and runs the shared Andr
     t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
     const helper = join(dir, 'ResourceHarness.java');
     await writeFile(helper, [
-      'package io.github.chromix;',
+      'package io.github.chromix.adblock;',
       'import java.util.*;',
       'import java.nio.charset.StandardCharsets;',
       'public class ResourceHarness { public static void main(String[] args) {',
@@ -34,9 +34,9 @@ test('real Chrome consumes native replacement responses and runs the shared Andr
       '} }',
     ].join('\n'));
     execFileSync(jdk('javac'), ['-encoding', 'UTF-8', '-d', dir, helper,
-      join(repo, 'app/src/main/java/io/github/chromix/AdBlockResourceResponse.java'),
-      join(repo, 'app/src/main/java/io/github/chromix/AdBlockTestFixture.java')]);
-    const java = args => execFileSync(jdk('java'), ['-cp', dir, 'io.github.chromix.ResourceHarness', ...args], { encoding: 'utf8' });
+      join(repo, 'app/src/main/java/io/github/chromix/adblock/AdBlockResourceResponse.java'),
+      join(repo, 'app/src/main/java/io/github/chromix/adblock/AdBlockTestFixture.java')]);
+    const java = args => execFileSync(jdk('java'), ['-cp', dir, 'io.github.chromix.adblock.ResourceHarness', ...args], { encoding: 'utf8' });
     const hits = new Map();
     const serve = (req, res) => {
       const path = new URL(req.url, 'http://fixture').pathname;
