@@ -68,7 +68,7 @@ final class BrowserMcpBridge {
     private static String browserJs() throws IOException {
         String existing = cachedBrowserJs;
         if (existing != null) return existing;
-        try (java.io.InputStream input = BrowserMcpBridge.class.getResourceAsStream("mcp-browser.js")) {
+        try (java.io.InputStream input = BrowserMcpBridge.class.getResourceAsStream("/io/github/chromix/mcp-browser.js")) {
             if (input == null) throw new IOException("缺少 mcp-browser.js 资源");
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096];

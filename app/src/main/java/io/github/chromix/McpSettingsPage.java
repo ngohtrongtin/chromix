@@ -369,8 +369,8 @@ final class McpSettingsPage extends LinearLayout {
         lanSub.setText(!running
                 ? "开启 MCP 服务后可调整；默认仅监听本机 127.0.0.1"
                 : (lanOn
-                        ? "已监听 0.0.0.0，同 Wi-Fi 设备可凭令牌直连"
-                        : "关闭仅监听本机 127.0.0.1；开启后持续监听 0.0.0.0"));
+                        ? "已监听 0.0.0.0（明文 HTTP），仅限可信内网使用；公共 Wi-Fi 请改用 ADB 转发或加密隧道"
+                        : "仅监听本机 127.0.0.1；开启后以明文 HTTP 监听 0.0.0.0，请勿在公共 Wi-Fi 开启"));
 
         bindingEval = true;
         try {
@@ -430,7 +430,7 @@ final class McpSettingsPage extends LinearLayout {
             }
             default -> {
                 connectionHint.setText(lanOn
-                        ? "支持 Streamable HTTP (/mcp) 与 SSE (/sse)，同 Wi-Fi 设备可凭令牌直连；屏幕已脱敏。"
+                        ? "支持 Streamable HTTP (/mcp) 与 SSE (/sse)，当前为局域网明文 HTTP，仅限可信内网直连；屏幕已脱敏。"
                         : "支持 Streamable HTTP (/mcp) 与 SSE (/sse)，当前仅监听本机 127.0.0.1；屏幕已脱敏。");
                 commandPreview.setText(mcp.httpPreview());
                 copyPrimaryBtn.setText("复制 HTTP 地址");
@@ -706,7 +706,9 @@ final class McpSettingsPage extends LinearLayout {
     private void applyLanSetting(boolean enabled) {
         try {
             mcp.setLanEnabled(enabled);
-            notify(enabled ? "已开启局域网监听（0.0.0.0）" : "已恢复仅本机监听（127.0.0.1）");
+            notify(enabled
+                    ? "已开启局域网监听（明文 HTTP），仅限可信内网使用"
+                    : "已恢复仅本机监听（127.0.0.1）");
         } catch (Throwable err) {
             notify("切换局域网监听失败：" + err.getMessage());
         }

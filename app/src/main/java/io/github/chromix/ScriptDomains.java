@@ -15,7 +15,7 @@ final class ScriptDomains {
         static final Set<String> ALL = load();
         private static Set<String> load() {
             Set<String> result = new HashSet<>();
-            try (InputStream input = ScriptDomains.class.getResourceAsStream("public_suffix_list.dat")) {
+            try (InputStream input = ScriptDomains.class.getResourceAsStream("/io/github/chromix/public_suffix_list.dat")) {
                 if (input == null) return result;
                 BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8));
                 for (String line; (line = reader.readLine()) != null;) {

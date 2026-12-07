@@ -1,0 +1,30 @@
+# LSPosed API 102 entry point loaded via META-INF/xposed/java_init.list
+-keep class io.github.chromix.ChromeProbe { *; }
+-keep class * extends io.github.libxposed.api.XposedModule { *; }
+-keep class * implements io.github.libxposed.api.XposedInterface$Hooker { *; }
+
+# HookInstaller.Callback reflects on subclass beforeCall/afterCall(Call) overrides
+-keep class io.github.chromix.HookInstaller$Call
+-keep class io.github.chromix.HookInstaller$Callback { *; }
+-keep class * extends io.github.chromix.HookInstaller$Callback {
+    protected void beforeCall(io.github.chromix.HookInstaller$Call);
+    protected void afterCall(io.github.chromix.HookInstaller$Call);
+}
+
+# Native JNI bridge symbols exported in libchromix_devtools.so
+-keep class io.github.chromix.NativeDevToolsBridge {
+    native <methods>;
+}
+
+# Preserve module package name and line numbers so diagnostic stack filtering
+# (startsWith("io.github.chromix")) and ModuleLog reports remain accurate.
+-keeppackagenames io.github.chromix,io.github.chromix.**,com.google.re2j
+-keepattributes SourceFile,LineNumberTable
+
+# Optional compileOnly / JVM-only references inside dependencies
+-dontwarn io.github.libxposed.**
+-dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn org.jspecify.annotations.**
+-dontwarn java.lang.invoke.StringConcatFactory
