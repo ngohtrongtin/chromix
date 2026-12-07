@@ -191,4 +191,40 @@ public final class SecurityHardeningTest {
         assertTrue(preview.strippedSecurityNote().contains("HttpOnly"));
         assertTrue(preview.strippedSecurityNote().contains("受信任"));
     }
+
+    @Test public void legacyAdBlockBackupIgnoresBuiltinTrustedPresetsWithoutFalsePositive() throws Exception {
+        JSONObject userscripts = new JSONObject()
+                .put("format", "chrome-userscripts")
+                .put("version", 1)
+                .put("scripts", new JSONArray())
+                .put("policies", new JSONObject());
+        JSONObject legacyOnlyPresets = AdBlockConfig.defaults().toJson();
+        String onlyPresetsBackup = new JSONObject()
+                .put("format", "chrome-enhancements")
+                .put("version", 2)
+                .put("userscripts", userscripts)
+                .put("adblock", legacyOnlyPresets)
+                .toString();
+        ScriptStore.BackupPreview cleanPreview = ScriptStore.previewBackup(onlyPresetsBackup);
+        assertEquals(0, cleanPreview.subscriptionCount);
+        assertEquals(0, cleanPreview.strippedTrustedSubscriptions);
+        assertEquals("", cleanPreview.strippedSecurityNote());
+
+        JSONObject legacyWithCustomTrusted = new JSONObject(legacyOnlyPresets.toString());
+        legacyWithCustomTrusted.getJSONArray("subscriptions").put(new JSONObject()
+                .put("url", "https://filters.example/custom.txt")
+                .put("title", "Custom")
+                .put("enabled", true)
+                .put("trusted", true));
+        String customTrustedBackup = new JSONObject()
+                .put("format", "chrome-enhancements")
+                .put("version", 2)
+                .put("userscripts", userscripts)
+                .put("adblock", legacyWithCustomTrusted)
+                .toString();
+        ScriptStore.BackupPreview flaggedPreview = ScriptStore.previewBackup(customTrustedBackup);
+        assertEquals(1, flaggedPreview.subscriptionCount);
+        assertEquals(1, flaggedPreview.strippedTrustedSubscriptions);
+        assertTrue(flaggedPreview.strippedSecurityNote().contains("受信任"));
+    }
 }

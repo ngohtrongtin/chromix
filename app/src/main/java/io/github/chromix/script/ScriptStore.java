@@ -461,7 +461,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
         try {
             AdBlockConfig ad = adBlockConfig();
             JSONObject obj = ad.toJson();
-            subs = ad.subscriptionCount;
+            subs = ad.customSubscriptionCount;
             rules = AdBlockConfig.countRuleLines(obj.optString("customRules"));
             JSONArray disabled = obj.optJSONArray("disabledSites");
             sites = disabled == null ? 0 : disabled.length();
@@ -732,7 +732,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
         db.beginTransaction();
         try {
             String json = new JSONObject().put("format", "chrome-enhancements").put("version", 2)
-                    .put("userscripts", scriptBackup()).put("adblock", adBlockConfig().toJson())
+                    .put("userscripts", scriptBackup()).put("adblock", adBlockConfig().toBackupJson())
                     .put("chrome", chromeBackup()).toString(2);
             checkBackupSize(json);
             db.setTransactionSuccessful();
@@ -761,7 +761,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
             for (BackupArchive.Part part : selected) {
                 JSONObject data = switch (part) {
                     case USERSCRIPTS -> scriptBackup();
-                    case ADBLOCK -> adBlockConfig().toJson();
+                    case ADBLOCK -> adBlockConfig().toBackupJson();
                     case CHROME -> chromeBackup();
                 };
                 sections.put(part, new JSONObject().put("format", "chrome-enhancements-section")
@@ -856,7 +856,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
             this.backup = backup;
             includesScripts = backup.includesScripts;
             scriptCount = backup.scripts.size(); includesAdBlock = backup.adblock != null;
-            subscriptionCount = includesAdBlock ? backup.adblock.subscriptionCount : 0;
+            subscriptionCount = includesAdBlock ? backup.adblock.customSubscriptionCount : 0;
             customRuleCount = backup.customRuleCount;
             disabledSiteCount = backup.disabledSiteCount;
             includesChrome = backup.disableWebRtc != null;
@@ -878,7 +878,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
         public String partDetail(BackupArchive.Part part) {
             return switch (part) {
                 case USERSCRIPTS -> scriptCount + " 个脚本，含脚本数据与站点规则";
-                case ADBLOCK -> subscriptionCount + " 个订阅"
+                case ADBLOCK -> subscriptionCount + " 个自定义订阅"
                         + (customRuleCount > 0 ? " · " + customRuleCount + " 条规则" : "")
                         + (disabledSiteCount > 0 ? " · " + disabledSiteCount + " 个站点例外" : "");
                 case CHROME -> "WebRTC、QUIC、下载器与快捷入口";
@@ -888,7 +888,7 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
         public String contents(Set<BackupArchive.Part> chosen) {
             List<String> parts = new ArrayList<>();
             if (includesScripts && chosen.contains(BackupArchive.Part.USERSCRIPTS)) parts.add("用户脚本（" + scriptCount + " 个）");
-            if (includesAdBlock && chosen.contains(BackupArchive.Part.ADBLOCK)) parts.add("广告拦截（" + subscriptionCount + " 个订阅）");
+            if (includesAdBlock && chosen.contains(BackupArchive.Part.ADBLOCK)) parts.add("广告拦截（" + subscriptionCount + " 个自定义订阅）");
             if (includesChrome && chosen.contains(BackupArchive.Part.CHROME)) parts.add("Chrome 设置");
             return String.join("、", parts);
         }
@@ -1120,7 +1120,9 @@ public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetwork
                 }
             }
             if (doAdblock) {
-                nextAdblock = merge ? AdBlockConfig.merge(adBlockConfig(), backup.adblock) : backup.adblock;
+                nextAdblock = merge
+                        ? AdBlockConfig.merge(adBlockConfig(), backup.adblock)
+                        : AdBlockConfig.replaceUserData(adBlockConfig(), backup.adblock);
                 writeAdBlockInTx(db, nextAdblock);
             }
             if (doChrome) {

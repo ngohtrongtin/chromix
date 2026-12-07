@@ -1,6 +1,7 @@
 package io.github.chromix.core;
 
 import io.github.chromix.adblock.AdBlockConfig;
+import io.github.chromix.adblock.AdBlockPresets;
 import io.github.chromix.script.ScriptStore;
 import org.junit.Test;
 import java.io.*;
@@ -139,5 +140,111 @@ public final class BackupArchiveTest {
         assertFalse(out.getJSONArray("subscriptions").getJSONObject(1).optBoolean("trusted"));
         assertEquals("||ads.a^\n||banner.a^\n||ads.b^", out.getString("customRules"));
         assertEquals(2, out.getJSONArray("disabledSites").length());
+    }
+
+    @Test public void adBlockConfigBackupExcludesPresetsAndLegacyImportIgnoresThem() throws Exception {
+        org.json.JSONObject localJson = AdBlockConfig.defaults().toJson().put("enabled", true)
+                .put("customRules", "||ads.custom^")
+                .put("disabledSites", new org.json.JSONArray().put("site.example"));
+        localJson.getJSONArray("subscriptions").put(new org.json.JSONObject()
+                .put("url", "https://example.org/custom.txt").put("title", "Custom").put("enabled", true));
+        AdBlockConfig local = AdBlockConfig.parse(localJson);
+        assertEquals(AdBlockPresets.ALL.size() + 1, local.subscriptionCount);
+        assertEquals(1, local.customSubscriptionCount);
+
+        org.json.JSONObject exported = local.toBackupJson();
+        org.json.JSONArray exportedSubs = exported.getJSONArray("subscriptions");
+        assertEquals(1, exportedSubs.length());
+        assertEquals("https://example.org/custom.txt", exportedSubs.getJSONObject(0).getString("url"));
+        Set<String> presetUrls = new HashSet<>();
+        for (AdBlockPresets.Preset preset : AdBlockPresets.ALL) presetUrls.add(preset.url());
+        assertFalse(presetUrls.contains(exportedSubs.getJSONObject(0).getString("url")));
+        assertTrue(exported.getBoolean("enabled"));
+        assertEquals("||ads.custom^", exported.getString("customRules"));
+        assertEquals(1, exported.getJSONArray("disabledSites").length());
+
+        org.json.JSONObject legacyBackup = AdBlockConfig.defaults().toJson();
+        legacyBackup.getJSONArray("subscriptions").put(new org.json.JSONObject()
+                .put("url", "https://example.org/trusted-custom.txt")
+                .put("title", "Trusted Custom")
+                .put("enabled", true)
+                .put("trusted", true));
+        AdBlockConfig parsedBackup = AdBlockConfig.parseForBackup(legacyBackup);
+        assertEquals(1, parsedBackup.subscriptionCount);
+        assertEquals(1, parsedBackup.customSubscriptionCount);
+        assertEquals(1, parsedBackup.strippedTrustedSubscriptions);
+        org.json.JSONArray parsedSubs = parsedBackup.toJson().getJSONArray("subscriptions");
+        assertEquals(1, parsedSubs.length());
+        assertEquals("https://example.org/trusted-custom.txt", parsedSubs.getJSONObject(0).getString("url"));
+        assertFalse(parsedSubs.getJSONObject(0).optBoolean("trusted"));
+    }
+
+    @Test public void adBlockConfigReplaceUserDataPreservesLocalPresetsAndTrustedFlags() throws Exception {
+        org.json.JSONObject baseJson = AdBlockConfig.defaults().toJson();
+        org.json.JSONObject firstPreset = baseJson.getJSONArray("subscriptions").getJSONObject(0);
+        boolean flippedEnabled = !firstPreset.getBoolean("enabled");
+        firstPreset.put("enabled", flippedEnabled);
+        baseJson.getJSONArray("subscriptions").put(new org.json.JSONObject()
+                .put("url", "https://example.org/a.txt").put("title", "Old A").put("enabled", true));
+        AdBlockConfig base = AdBlockConfig.parse(baseJson);
+
+        org.json.JSONObject incomingJson = new org.json.JSONObject()
+                .put("version", 1)
+                .put("enabled", true)
+                .put("subscriptions", new org.json.JSONArray()
+                        .put(new org.json.JSONObject().put("url", "https://example.org/b.txt")
+                                .put("title", "New B").put("enabled", false).put("trusted", true)))
+                .put("customRules", "||ads.b^")
+                .put("disabledSites", new org.json.JSONArray().put("b.example"));
+        AdBlockConfig incoming = AdBlockConfig.parseForBackup(incomingJson);
+
+        AdBlockConfig replaced = AdBlockConfig.replaceUserData(base, incoming);
+        assertEquals(AdBlockPresets.ALL.size() + 1, replaced.subscriptionCount);
+        assertEquals(1, replaced.customSubscriptionCount);
+        org.json.JSONObject out = replaced.toJson();
+        assertTrue(out.getBoolean("enabled"));
+        assertEquals("||ads.b^", out.getString("customRules"));
+        assertEquals(List.of("b.example"), List.of(out.getJSONArray("disabledSites").getString(0)));
+
+        org.json.JSONArray outSubs = out.getJSONArray("subscriptions");
+        assertEquals(AdBlockPresets.ALL.size() + 1, outSubs.length());
+        assertEquals(flippedEnabled, outSubs.getJSONObject(0).getBoolean("enabled"));
+        int trustedPresets = 0;
+        for (int i = 0; i < AdBlockPresets.ALL.size(); i++) {
+            org.json.JSONObject sub = outSubs.getJSONObject(i);
+            assertTrue(AdBlockPresets.isPreset(sub.getString("url")));
+            if (sub.optBoolean("trusted")) trustedPresets++;
+        }
+        assertEquals(5, trustedPresets);
+        org.json.JSONObject customSub = outSubs.getJSONObject(AdBlockPresets.ALL.size());
+        assertEquals("https://example.org/b.txt", customSub.getString("url"));
+        assertFalse(customSub.optBoolean("trusted"));
+    }
+
+    @Test public void adBlockConfigMergeIgnoresIncomingPresetsAndKeepsLocalPresetState() throws Exception {
+        org.json.JSONObject baseJson = AdBlockConfig.defaults().toJson();
+        baseJson.getJSONArray("subscriptions").put(new org.json.JSONObject()
+                .put("url", "https://example.org/a.txt").put("title", "A").put("enabled", true));
+        AdBlockConfig base = AdBlockConfig.parse(baseJson);
+
+        org.json.JSONObject incomingJson = new org.json.JSONObject()
+                .put("version", 1)
+                .put("enabled", true)
+                .put("subscriptions", new org.json.JSONArray()
+                        .put(new org.json.JSONObject()
+                                .put("url", AdBlockPresets.ALL.get(0).url())
+                                .put("title", "Tampered Preset")
+                                .put("enabled", true))
+                        .put(new org.json.JSONObject().put("url", "https://example.org/b.txt")
+                                .put("title", "B").put("enabled", true).put("trusted", true)))
+                .put("customRules", "")
+                .put("disabledSites", new org.json.JSONArray());
+        AdBlockConfig merged = AdBlockConfig.merge(base, AdBlockConfig.parse(incomingJson));
+        assertEquals(AdBlockPresets.ALL.size() + 2, merged.subscriptionCount);
+        assertEquals(2, merged.customSubscriptionCount);
+        org.json.JSONArray subs = merged.toJson().getJSONArray("subscriptions");
+        assertEquals(AdBlockPresets.ALL.get(0).title(), subs.getJSONObject(0).getString("title"));
+        assertTrue(subs.getJSONObject(0).optBoolean("trusted"));
+        assertFalse(subs.getJSONObject(AdBlockPresets.ALL.size() + 1).optBoolean("trusted"));
     }
 }

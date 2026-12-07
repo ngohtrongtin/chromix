@@ -118,7 +118,7 @@ final class BackupPage {
             BackupArchive.Part part = parts[i];
             String desc = switch (part) {
                 case USERSCRIPTS -> "源码、脚本数据、启用状态、站点开关与自定义排除规则；不备份浏览器 Cookie";
-                case ADBLOCK -> "总开关、订阅来源、自定义规则与站点例外";
+                case ADBLOCK -> "总开关、自定义订阅、自定义规则与站点例外（不含内置订阅）";
                 case CHROME -> "网站控件与菜单快捷入口、外部下载器、WebRTC 与 QUIC";
             };
             View row = buildCheckRow(context, part.title, desc,
@@ -163,7 +163,7 @@ final class BackupPage {
         StringBuilder text = new StringBuilder();
         text.append(info.scriptCount()).append(" 个用户脚本");
         if (info.scriptCount() > 0) text.append("（").append(sizeText).append("）");
-        text.append(" · ").append(info.subscriptionCount()).append(" 个广告订阅");
+        text.append(" · ").append(info.subscriptionCount()).append(" 个自定义订阅");
         if (info.customRuleCount() > 0) text.append(" · ").append(info.customRuleCount()).append(" 条规则");
         if (info.disabledSiteCount() > 0) text.append(" · ").append(info.disabledSiteCount()).append(" 个例外站点");
         summaryView.setText(text.toString());
