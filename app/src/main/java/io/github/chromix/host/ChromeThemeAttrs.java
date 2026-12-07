@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -21,8 +21,8 @@ import java.util.zip.ZipFile;
  * theme attribute IDs by matching ThemeOverlay.Material3.DynamicColors style bags
  * against frozen public Android API 34+ android.R.color.system_* constants.
  */
-final class ChromeThemeAttrs {
-    static final String[] ROLES = {
+public final class ChromeThemeAttrs {
+    public static final String[] ROLES = {
             "colorOnSurface",
             "colorOnSurfaceVariant",
             "colorPrimary",
@@ -116,7 +116,7 @@ final class ChromeThemeAttrs {
 
     private record BagItem(int attrId, int targetResId) { }
 
-    static Map<String, Integer> scan(List<File> apks) {
+    public static Map<String, Integer> scan(List<File> apks) {
         if (apks == null || apks.isEmpty()) return Map.of();
         Map<Integer, Set<Integer>> refTargets = new HashMap<>();
         List<List<BagItem>> bags = new ArrayList<>();

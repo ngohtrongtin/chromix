@@ -2,6 +2,9 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.HookStatus;
+import io.github.chromix.host.NativeDevToolsBridge;
 import io.github.chromix.core.ChromixPolicy;
 import android.app.Activity;
 import android.app.Dialog;
@@ -20,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Scannable M3 Expressive status page for Java hooks, native bridge, and AdBlock runtime entries. */
-final class HookStatusPage {
+public final class HookStatusPage {
     record Item(String title, String summary, String details, HookStatus.Health health, String badge) { }
 
     final View root;
@@ -396,7 +399,7 @@ final class HookStatusPage {
         return new Item("原生 DevTools 桥接", summary, details, health, badge);
     }
 
-    static String bucket(HookStatus.Entry entry) {
+    public static String bucket(HookStatus.Entry entry) {
         return switch (entry.id) {
             case "attach", "loader", "startup_view", "startup_tab_load" -> "init";
             default -> switch (entry.group) {
@@ -406,7 +409,7 @@ final class HookStatusPage {
         };
     }
 
-    static String badgeFor(HookStatus.Health health, String summary) {
+    public static String badgeFor(HookStatus.Health health, String summary) {
         return switch (health) {
             case OK -> "正常";
             case PENDING -> "待验证";

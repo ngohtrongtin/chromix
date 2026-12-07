@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import android.app.Activity;
 import android.app.Instrumentation;
@@ -16,9 +16,15 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 /** Defer one incoming VIEW load while its new tab becomes available for registration. */
-final class StartupScriptNavigation {
-    private final ScriptStore store;
-    private final ScriptEngine scripts;
+public final class StartupScriptNavigation {
+    public interface Delegate {
+        boolean isWebUrl(String url);
+        boolean hasDocumentStartScript(String url);
+        boolean earlyReady(Object contents);
+        void prepareNavigation(Object contents, int tabId, long deadline);
+    }
+
+    private final Delegate delegate;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile String externalUrl;
     private final long expires = SystemClock.uptimeMillis() + 5000;
@@ -28,12 +34,11 @@ final class StartupScriptNavigation {
     private HookHandle viewHook;
     private HookHandle loadHook;
 
-    StartupScriptNavigation(ScriptStore store, ScriptEngine scripts) {
-        this.store = store;
-        this.scripts = scripts;
+    public StartupScriptNavigation(Delegate delegate) {
+        this.delegate = delegate;
     }
 
-    boolean pending() { return pendingTab != null; }
+    public boolean pending() { return pendingTab != null; }
 
     private synchronized void retireViewHook() {
         HookHandle handle = viewHook;
@@ -56,7 +61,7 @@ final class StartupScriptNavigation {
         retireLoadHook();
     }
 
-    void watchLaunch() {
+    public void watchLaunch() {
         main.postAtTime(() -> {
             synchronized (this) {
                 externalUrl = null;
@@ -74,7 +79,7 @@ final class StartupScriptNavigation {
                         Activity activity = (Activity) call.args[0];
                         Intent intent = activity.getIntent();
                         if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())
-                                && UserScript.webUri(intent.getDataString()) != null) {
+                                && delegate.isWebUrl(intent.getDataString())) {
                             externalUrl = intent.getDataString();
                             try { install(activity.createContextForSplit("chrome").getClassLoader()); }
                             catch (Exception | LinkageError ignored) { /* Retry when the WebContents observer loads. */ }
@@ -84,7 +89,7 @@ final class StartupScriptNavigation {
                 });
     }
 
-    synchronized void install(ClassLoader loader) throws Exception {
+    public synchronized void install(ClassLoader loader) throws Exception {
         if (installed) return;
         if ((started || SystemClock.uptimeMillis() >= expires) && pendingTab == null) {
             installed = true;
@@ -130,7 +135,8 @@ final class StartupScriptNavigation {
                 started = true;
                 externalUrl = null;
                 retireViewHook();
-                if ((boolean) HostReflection.callMethod(tab, "isIncognito") || !store.allowed("global")) {
+                if ((boolean) HostReflection.callMethod(tab, "isIncognito")
+                        || !delegate.hasDocumentStartScript(address)) {
                     retireLoadHook();
                     return;
                 }
@@ -138,12 +144,8 @@ final class StartupScriptNavigation {
                     retireLoadHook();
                     return;
                 }
-                if (store.all().stream().noneMatch(e -> e.script.runAt.equals("document-start") && store.runnable(e, address))) {
-                    retireLoadHook();
-                    return;
-                }
                 Object contents = HostReflection.callMethod(tab, "getWebContents");
-                if (contents == null || ChromeHost.incognito(contents) || scripts.earlyReady(contents)) {
+                if (contents == null || ChromeHost.incognito(contents) || delegate.earlyReady(contents)) {
                     retireLoadHook();
                     return;
                 }
@@ -169,8 +171,8 @@ final class StartupScriptNavigation {
                                 retireAll();
                                 return;
                             }
-                            scripts.prepareNavigation(contents, tabId, deadline);
-                            ready = scripts.earlyReady(contents) && !NativeDevToolsBridge.isPreparing();
+                            delegate.prepareNavigation(contents, tabId, deadline);
+                            ready = delegate.earlyReady(contents) && !NativeDevToolsBridge.isPreparing();
                             if (!ready && SystemClock.uptimeMillis() < deadline) {
                                 main.postDelayed(this, 20);
                                 return;

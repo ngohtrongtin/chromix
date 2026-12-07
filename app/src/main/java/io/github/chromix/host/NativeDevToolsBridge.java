@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package io.github.chromix;
+package io.github.chromix.host;
 
 
 import io.github.chromix.core.ModuleLog;
@@ -23,12 +23,12 @@ import java.util.concurrent.Executors;
  * Uses only anonymous shadow relative vtables + heap vptr swap (zero writes to libchrome.so).
  * Fails closed and degrades cleanly to pure-CDP behavior on unsupported Chrome builds or JVM tests.
  */
-final class NativeDevToolsBridge {
+public final class NativeDevToolsBridge {
     private static final String TAG = "ChromixDevTools";
     private static final String LIB_NAME = "libchromix_devtools.so";
     private static ExecutorService worker;
 
-    enum State { UNINITIALIZED, PREPARING, ACTIVE, DEGRADED }
+    public enum State { UNINITIALIZED, PREPARING, ACTIVE, DEGRADED }
 
     private static volatile boolean loaded;
     private static volatile boolean active;
@@ -38,16 +38,16 @@ final class NativeDevToolsBridge {
     private static volatile String state = "未初始化";
     private static volatile ModuleLog moduleLog;
 
-    static void attachLog(ModuleLog log) { moduleLog = log; }
+    public static void attachLog(ModuleLog log) { moduleLog = log; }
 
     private static void logNative(ModuleLog.Level level, String title, String status, String details) {
         ModuleLog target = moduleLog;
         if (target != null) target.nativeEvent(level, title, status, details);
     }
 
-    static final class ScriptSpec {
-        final String key, source, worldName;
-        ScriptSpec(String key, String source, String worldName) {
+    public static final class ScriptSpec {
+        public final String key, source, worldName;
+        public ScriptSpec(String key, String source, String worldName) {
             this.key = key;
             this.source = source;
             this.worldName = worldName == null ? "" : worldName;
@@ -56,23 +56,23 @@ final class NativeDevToolsBridge {
 
     private NativeDevToolsBridge() {}
 
-    static boolean isActive() { return active; }
+    public static boolean isActive() { return active; }
 
-    static boolean isPreparing() { return preparing; }
+    public static boolean isPreparing() { return preparing; }
 
-    static State bridgeState() {
+    public static State bridgeState() {
         if (active) return State.ACTIVE;
         if (preparing) return State.PREPARING;
         return degraded ? State.DEGRADED : State.UNINITIALIZED;
     }
 
-    static String status() {
+    public static String status() {
         if (!loaded) return state;
         try { return nativeStatus(); }
         catch (Throwable ignored) { return state; }
     }
 
-    static synchronized void ensureLoaded(ApplicationInfo moduleInfo) {
+    public static synchronized void ensureLoaded(ApplicationInfo moduleInfo) {
         if (loaded) return;
         if (moduleInfo == null) { state = "模块信息缺失"; degraded = true; return; }
         String loadedFrom = tryLoad(moduleInfo);
@@ -116,7 +116,7 @@ final class NativeDevToolsBridge {
         return null;
     }
 
-    static void prepareAndActivate(ApplicationInfo moduleInfo) {
+    public static void prepareAndActivate(ApplicationInfo moduleInfo) {
         if (tornDown) return;
         ensureLoaded(moduleInfo);
         ExecutorService executor;
@@ -179,7 +179,7 @@ final class NativeDevToolsBridge {
     }
 
     /** Must be called on the Android main / Browser UI thread during hot reload teardown. */
-    static void uninstallOnUiThread() {
+    public static void uninstallOnUiThread() {
         ExecutorService oldWorker;
         synchronized (NativeDevToolsBridge.class) {
             tornDown = true;
@@ -195,14 +195,14 @@ final class NativeDevToolsBridge {
         } catch (Throwable ignored) { }
     }
 
-    static final int FLAG_ENABLE_FETCH = 1;
-    static final int FLAG_ATTACH_WORKERS = 2;
+    public static final int FLAG_ENABLE_FETCH = 1;
+    public static final int FLAG_ATTACH_WORKERS = 2;
 
-    static void updateRoot(String secret, List<ScriptSpec> scripts) {
+    public static void updateRoot(String secret, List<ScriptSpec> scripts) {
         updateRoot(secret, scripts, 0);
     }
 
-    static void updateRoot(String secret, List<ScriptSpec> scripts, int flags) {
+    public static void updateRoot(String secret, List<ScriptSpec> scripts, int flags) {
         if (!loaded || secret == null || secret.isEmpty()) return;
         int n = scripts == null ? 0 : scripts.size();
         String[] keys = new String[n];
@@ -218,13 +218,13 @@ final class NativeDevToolsBridge {
         catch (Throwable ignored) { }
     }
 
-    static void removeRoot(String secret) {
+    public static void removeRoot(String secret) {
         if (!loaded || secret == null || secret.isEmpty()) return;
         try { nativeRemoveRoot(secret); }
         catch (Throwable ignored) { }
     }
 
-    static Map<String, String> takeInherited(String childSessionId) {
+    public static Map<String, String> takeInherited(String childSessionId) {
         if (!loaded || !active || childSessionId == null || childSessionId.isEmpty()) return null;
         try {
             String[] flat = nativeTakeInherited(childSessionId);

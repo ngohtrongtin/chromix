@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import android.app.Activity;
 import android.content.ClipData;
@@ -9,10 +9,10 @@ import android.text.Html;
 import java.nio.charset.StandardCharsets;
 
 /** Browser operations; version-specific entry points live in ChromeHost. */
-final class ScriptBrowser {
-    static Activity activity(Object contents) throws Exception { return ChromeHost.activity(contents); }
+public final class ScriptBrowser {
+    public static Activity activity(Object contents) throws Exception { return ChromeHost.activity(contents); }
 
-    static void clipboard(Object contents, String name, String text, String mime) throws Exception {
+    public static void clipboard(Object contents, String name, String text, String mime) throws Exception {
         if (text.getBytes(StandardCharsets.UTF_8).length > 64 * 1024) throw new IllegalArgumentException("剪贴板内容超过 64 KiB");
         ClipData clip;
         if (mime.equals("text/plain")) clip = ClipData.newPlainText(name, text);
@@ -23,7 +23,7 @@ final class ScriptBrowser {
         manager.setPrimaryClip(clip);
     }
 
-    static Object findTab(Object contents) throws Exception {
+    public static Object findTab(Object contents) throws Exception {
         Activity owner = activity(contents);
         Object model = ChromeHost.model(owner);
         int count = (Integer) HostReflection.callMethod(model, "getCount");
@@ -34,7 +34,7 @@ final class ScriptBrowser {
         throw new IllegalStateException("来源标签页已关闭");
     }
 
-    static Object open(Object contents, String address, boolean active, boolean insert, boolean setParent) throws Exception {
+    public static Object open(Object contents, String address, boolean active, boolean insert, boolean setParent) throws Exception {
         String url = io.github.chromix.core.RemoteUrls.httpUrl(address);
         Activity owner = activity(contents);
         Object model = ChromeHost.model(owner);
@@ -52,12 +52,12 @@ final class ScriptBrowser {
         return opened;
     }
 
-    static boolean closed(Object tab) {
+    public static boolean closed(Object tab) {
         return tab == null || (Boolean) HostReflection.callMethod(tab, "isDestroyed")
                 || (Boolean) HostReflection.callMethod(tab, "isClosing");
     }
 
-    static void focus(Object contents) throws Exception {
+    public static void focus(Object contents) throws Exception {
         Activity owner = activity(contents);
         Object tab = findTab(contents), model = ChromeHost.model(owner);
         int count = (Integer) HostReflection.callMethod(model, "getCount");
@@ -79,7 +79,7 @@ final class ScriptBrowser {
         throw new IllegalStateException("来源标签页已关闭");
     }
 
-    static void close(Object tab) throws Exception {
+    public static void close(Object tab) throws Exception {
         if (closed(tab)) return;
         ChromeHost.closeTab(tab);
     }

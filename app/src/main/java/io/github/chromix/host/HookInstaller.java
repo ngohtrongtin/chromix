@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 
 import io.github.chromix.core.ChromixPolicy;
@@ -13,7 +13,7 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedInterface.HookHandle;
 
 /** Named API 102 hooks; callback failures never retry the host or swallow its exception. */
-final class HookInstaller {
+public final class HookInstaller {
     private static final ThreadLocal<Invocation> current = new ThreadLocal<>();
     private static final class Invocation {
         final String id;
@@ -28,36 +28,36 @@ final class HookInstaller {
     }
     private static volatile XposedInterface framework;
     private static volatile boolean retired;
-    static void retire() { retired = true; }
+    public static void retire() { retired = true; }
 
-    static void initialize(XposedInterface api) {
+    public static void initialize(XposedInterface api) {
         if (api.getApiVersion() < XposedInterface.API_102) throw new IllegalStateException("API 102 required");
         framework = api;
         retired = false;
     }
-    static void log(String message) {
+    public static void log(String message) {
         XposedInterface api = framework;
         if (api != null) api.log(4, ChromixPolicy.LOG_TAG, message);
     }
 
-    static final class Call {
-        final Object thisObject;
-        final Object[] args;
+    public static final class Call {
+        public final Object thisObject;
+        public final Object[] args;
         private Object result;
         private Throwable throwable;
         private boolean returnEarly;
-        Call(Object owner, Object[] args) { thisObject = owner; this.args = args; }
-        Object getResult() { return result; }
-        boolean hasThrowable() { return throwable != null; }
-        Throwable getThrowable() { return throwable; }
-        void setResult(Object value) { result = value; throwable = null; returnEarly = true; }
+        public Call(Object owner, Object[] args) { thisObject = owner; this.args = args; }
+        public Object getResult() { return result; }
+        public boolean hasThrowable() { return throwable != null; }
+        public Throwable getThrowable() { return throwable; }
+        public void setResult(Object value) { result = value; throwable = null; returnEarly = true; }
         private void outcome(Object value, Throwable failure) { result = value; throwable = failure; returnEarly = false; }
     }
-    abstract static class Callback implements XposedInterface.Hooker {
-        final String id;
+    public abstract static class Callback implements XposedInterface.Hooker {
+        public final String id;
         private final boolean hasBefore;
         private final boolean hasAfter;
-        Callback(String id) {
+        protected Callback(String id) {
             this.id = id;
             Class<?> type = getClass();
             hasBefore = overrides(type, "beforeCall");
@@ -127,23 +127,23 @@ final class HookInstaller {
         try { T result = action.install(); HookStatus.installed(callback.id); return result; }
         catch (RuntimeException | Error failure) { HookStatus.failed(callback.id, failure); throw failure; }
     }
-    static HookHandle find(Class<?> type, String method, Object... parameters) {
+    public static HookHandle find(Class<?> type, String method, Object... parameters) {
         Callback callback = callback(parameters);
         return install(callback, signature(type.getName(), method, parameters),
                 () -> register(HostReflection.findMethodExact(type, method, types(parameters)), callback));
     }
-    static HookHandle find(String type, ClassLoader loader, String method, Object... parameters) {
+    public static HookHandle find(String type, ClassLoader loader, String method, Object... parameters) {
         Callback callback = callback(parameters);
         return install(callback, signature(type, method, parameters), () -> register(
                 HostReflection.findMethodExact(HostReflection.findClass(type, loader), method, types(parameters)), callback));
     }
-    static HookHandle method(Member member, Callback callback) {
+    public static HookHandle method(Member member, Callback callback) {
         return install(callback, member.toString(), () -> {
             if (!(member instanceof Executable executable)) throw new IllegalArgumentException("Expected executable");
             return register(executable, callback);
         });
     }
-    static Set<HookHandle> all(Class<?> type, String name, Callback callback) {
+    public static Set<HookHandle> all(Class<?> type, String name, Callback callback) {
         return install(callback, type.getName() + "#" + name + "（全部重载）", () -> {
             Set<HookHandle> handles = new LinkedHashSet<>();
             try {
@@ -189,7 +189,7 @@ final class HookInstaller {
         }
         return result;
     }
-    static void error(Throwable failure) { Invocation invocation = current.get(); if (invocation != null) invocation.error(failure); }
+    public static void error(Throwable failure) { Invocation invocation = current.get(); if (invocation != null) invocation.error(failure); }
     private static String signature(String type, String method, Object[] parameters) {
         StringBuilder result = new StringBuilder(type).append('#').append(method).append('(');
         for (int i = 0; i < parameters.length - 1; i++) {

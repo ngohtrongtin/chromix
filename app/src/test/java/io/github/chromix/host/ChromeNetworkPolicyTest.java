@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import org.junit.After;
 import org.junit.Test;

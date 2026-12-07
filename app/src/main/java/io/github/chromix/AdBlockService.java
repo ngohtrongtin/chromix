@@ -2,6 +2,10 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeHost;
+import io.github.chromix.host.HostReflection;
+import io.github.chromix.host.ScriptBrowser;
 import io.github.chromix.core.CdpErrors;
 import io.github.chromix.core.ModuleLog;
 import io.github.chromix.core.ReloadWorkers;

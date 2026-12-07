@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package io.github.chromix;
+package io.github.chromix.host;
 
 
 import io.github.chromix.core.ModuleLog;
@@ -24,10 +24,15 @@ import java.util.List;
  *       takes effect after restarting Chrome because Chromium's DisableQuic is one-way).</li>
  * </ul>
  */
-final class ChromeNetworkPolicy {
-    static final String WEBRTC_PREF_KEY = "webrtc.ip_handling_policy";
-    static final String WEBRTC_DISABLE_NON_PROXIED_UDP = "disable_non_proxied_udp";
-    static final String QUIC_PREF_KEY = "net.quic_allowed";
+public final class ChromeNetworkPolicy {
+    public static final String WEBRTC_PREF_KEY = "webrtc.ip_handling_policy";
+    public static final String WEBRTC_DISABLE_NON_PROXIED_UDP = "disable_non_proxied_udp";
+    public static final String QUIC_PREF_KEY = "net.quic_allowed";
+
+    public interface PolicySource {
+        boolean webRtcBlocked();
+        boolean quicDisabled();
+    }
 
     private static final String PROFILE_MANAGER_CLASS = "org.chromium.chrome.browser.profiles.ProfileManager";
     private static final String PROFILE_CLASS = "org.chromium.chrome.browser.profiles.Profile";
@@ -49,7 +54,7 @@ final class ChromeNetworkPolicy {
             "pref_service_clear"
     };
 
-    enum State { PREPARING, PENDING, ACTIVE, UNAVAILABLE }
+    public enum State { PREPARING, PENDING, ACTIVE, UNAVAILABLE }
 
     interface Backend {
         List<String> missingWebRtcBindings();
@@ -109,17 +114,17 @@ final class ChromeNetworkPolicy {
     private static volatile boolean quicApplied;
     private static volatile boolean quicDisabledInSession;
     private static volatile String quicDetail = "";
-    private static volatile ScriptStore boundStore;
+    private static volatile PolicySource boundStore;
     private static volatile ModuleLog boundLog;
     private static volatile HookHandle profileHook;
 
     private ChromeNetworkPolicy() { }
 
-    static State webRtcState() { return webRtcState; }
-    static State quicState() { return quicState; }
-    static boolean quicDisabledInSession() { return quicDisabledInSession; }
+    public static State webRtcState() { return webRtcState; }
+    public static State quicState() { return quicState; }
+    public static boolean quicDisabledInSession() { return quicDisabledInSession; }
 
-    static String runtimeStatus() {
+    public static String runtimeStatus() {
         String rtc = switch (webRtcState) {
             case PREPARING -> "初始化中";
             case PENDING -> "等待配置文件就绪";
@@ -136,9 +141,9 @@ final class ChromeNetworkPolicy {
         return "WebRTC=" + rtc + "；QUIC=" + quic;
     }
 
-    static final String ENABLED_NOTICE_TOAST = "已写入 Chrome 原生配置，停用或卸载模块前请先关闭此开关";
+    public static final String ENABLED_NOTICE_TOAST = "已写入 Chrome 原生配置，停用或卸载模块前请先关闭此开关";
 
-    static String webRtcSummary(boolean blocked) {
+    public static String webRtcSummary(boolean blocked) {
         if (!blocked) {
             return webRtcState == State.UNAVAILABLE
                     ? "当前 Chrome 版本原生 WebRTC 策略不可用" + (webRtcDetail.isEmpty() ? "" : "（" + webRtcDetail + "）")
@@ -151,7 +156,7 @@ final class ChromeNetworkPolicy {
         };
     }
 
-    static String quicSummary(boolean disabled) {
+    public static String quicSummary(boolean disabled) {
         if (!disabled) {
             if (quicState == State.UNAVAILABLE) {
                 return "当前 Chrome 版本原生 QUIC 策略不可用" + (quicDetail.isEmpty() ? "" : "（" + quicDetail + "）");
@@ -168,7 +173,7 @@ final class ChromeNetworkPolicy {
     }
 
     /** Called on Chrome's UI thread once host DEX bindings are ready. */
-    static void installAndSync(ClassLoader loader, ScriptStore store, ModuleLog log) {
+    public static void installAndSync(ClassLoader loader, PolicySource store, ModuleLog log) {
         boundStore = store;
         boundLog = log;
 
@@ -207,7 +212,7 @@ final class ChromeNetworkPolicy {
             profileHook = HookInstaller.method(onProfileAdded, new HookInstaller.Callback("webrtc_profile") {
                 @Override protected void afterCall(HookInstaller.Call hook) {
                     if (hook.hasThrowable()) return;
-                    ScriptStore store = boundStore;
+                    PolicySource store = boundStore;
                     if (store != null) sync(store);
                 }
             });
@@ -217,7 +222,7 @@ final class ChromeNetworkPolicy {
         }
     }
 
-    static void sync(ScriptStore store) {
+    public static void sync(PolicySource store) {
         if (store == null) return;
         boundStore = store;
         Looper mainLooper = Looper.getMainLooper();
@@ -228,7 +233,7 @@ final class ChromeNetworkPolicy {
         applyOnUiThread(store.webRtcBlocked(), store.quicDisabled());
     }
 
-    static void syncIfPending(ScriptStore store) {
+    public static void syncIfPending(PolicySource store) {
         if ((webRtcState == State.PENDING || quicState == State.PENDING) && store != null) sync(store);
     }
 
@@ -404,7 +409,7 @@ final class ChromeNetworkPolicy {
         }
     }
 
-    static synchronized void reset() {
+    public static synchronized void reset() {
         profileHook = null;
         boundStore = null;
         boundLog = null;

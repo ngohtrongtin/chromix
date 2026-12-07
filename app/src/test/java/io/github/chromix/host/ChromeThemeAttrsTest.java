@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;

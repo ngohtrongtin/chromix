@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 
 import io.github.chromix.core.ReloadWorkers;
@@ -18,7 +18,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** One generation's immutable bindings. Expensive APK analysis never runs on Chrome's UI thread. */
-final class ChromeHostResolver {
+public final class ChromeHostResolver {
     private static volatile boolean ready;
     private static volatile boolean preparing;
     private static volatile Map<String, AccessibleObject> bindings = Map.of();
@@ -29,16 +29,16 @@ final class ChromeHostResolver {
     private record CachedState(ChromeDexIndex.Result dex, Map<String, Integer> themeAttrs) { }
     private ChromeHostResolver() { }
 
-    static boolean ready() { return ready; }
-    static boolean preparing() { return preparing; }
-    static boolean has(String key) { return bindings.containsKey(key); }
-    static int themeAttr(Context host, String name) {
+    public static boolean ready() { return ready; }
+    public static boolean preparing() { return preparing; }
+    public static boolean has(String key) { return bindings.containsKey(key); }
+    public static int themeAttr(Context host, String name) {
         if (host == null || name == null || hostPackage.isEmpty() || !hostPackage.equals(host.getPackageName())) {
             return 0;
         }
         return themeAttrs.getOrDefault(name, 0);
     }
-    static void prepare(Context context, ClassLoader loader, Runnable complete) {
+    public static void prepare(Context context, ClassLoader loader, Runnable complete) {
         preparing = true;
         hostPackage = context.getPackageName();
         ReloadWorkers.thread(() -> {
@@ -88,13 +88,13 @@ final class ChromeHostResolver {
             }
         }, "Chrome-host-resolver").start();
     }
-    static Method require(String key) { return (Method) binding(key); }
-    static Field requireField(String key) { return (Field) binding(key); }
-    static Object get(String key, Object receiver) {
+    public static Method require(String key) { return (Method) binding(key); }
+    public static Field requireField(String key) { return (Field) binding(key); }
+    public static Object get(String key, Object receiver) {
         try { return requireField(key).get(receiver); }
         catch (ReflectiveOperationException error) { throw new HostReflection.Failure(error); }
     }
-    static void set(String key, Object receiver, Object value) {
+    public static void set(String key, Object receiver, Object value) {
         try { requireField(key).set(receiver, value); }
         catch (ReflectiveOperationException error) { throw new HostReflection.Failure(error); }
     }
@@ -105,7 +105,7 @@ final class ChromeHostResolver {
         if (reported.add(key + ":" + reason)) HookInstaller.log("HOST_BINDING_UNAVAILABLE key=" + key + " reason=" + reason);
         throw new IllegalStateException("Chrome 入口不可用：" + key + " (" + reason + ")");
     }
-    static Object call(String key, Object receiver, Object... args) {
+    public static Object call(String key, Object receiver, Object... args) {
         try { return require(key).invoke(receiver, args); }
         catch (java.lang.reflect.InvocationTargetException failure) { throw new HostReflection.Failure(failure.getCause()); }
         catch (ReflectiveOperationException failure) { throw new HostReflection.Failure(failure); }

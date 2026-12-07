@@ -1,6 +1,10 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeHost;
+import io.github.chromix.host.NativeDevToolsBridge;
+import io.github.chromix.host.ScriptBrowser;
 import io.github.chromix.core.CdpErrors;
 import io.github.chromix.core.IframeAttachPolicy;
 import io.github.chromix.core.ReloadWorkers;
@@ -17,7 +21,7 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 /** Future-document registration and remote-object transport; page scripts never receive Java objects. */
-final class ScriptEarlyRuntime {
+public final class ScriptEarlyRuntime {
     static final class Handle {
         final Connection connection;
         final ScriptDevTools client;
@@ -59,16 +63,16 @@ final class ScriptEarlyRuntime {
             this.entry = entry; this.realm = realm;
         }
     }
-    static final class Target {
-        final String session, parent;
-        final Map<String, String> registrations = new HashMap<>();
-        String pagePrimRegistration;
-        String pageFlushRegistration;
-        volatile boolean initialized, waitingForDebugger, nativelyInherited;
-        volatile CompletableFuture<JSONObject> childDiscovery;
-        String anchorRegistration;
-        volatile String failure;
-        Target(String session, String parent) { this.session = session; this.parent = parent; }
+    public static final class Target {
+        public final String session, parent;
+        public final Map<String, String> registrations = new HashMap<>();
+        public String pagePrimRegistration;
+        public String pageFlushRegistration;
+        public volatile boolean initialized, waitingForDebugger, nativelyInherited;
+        public volatile CompletableFuture<JSONObject> childDiscovery;
+        public String anchorRegistration;
+        public volatile String failure;
+        public Target(String session, String parent) { this.session = session; this.parent = parent; }
 
         boolean ready() {
             CompletableFuture<JSONObject> discovery = childDiscovery;
@@ -76,7 +80,7 @@ final class ScriptEarlyRuntime {
         }
     }
 
-    static boolean applyInherited(Target target, Map<String, String> inherited) {
+    public static boolean applyInherited(Target target, Map<String, String> inherited) {
         if (target == null || inherited == null) return false;
         target.nativelyInherited = true;
         for (Map.Entry<String, String> entry : inherited.entrySet()) {
@@ -89,12 +93,12 @@ final class ScriptEarlyRuntime {
     }
 
     @FunctionalInterface
-    interface CleanupTransport {
+    public interface CleanupTransport {
         CompletableFuture<?> command(String session, String method, Map<String, Object> arguments);
     }
 
     /** Release every known target even when a renderer has already disappeared. */
-    static CompletableFuture<Void> releaseTargets(Collection<Target> targets, String binding, CleanupTransport transport) {
+    public static CompletableFuture<Void> releaseTargets(Collection<Target> targets, String binding, CleanupTransport transport) {
         List<Target> snapshot = new ArrayList<>(targets);
         // A root auto-attach reset detaches its children. Queue their cleanup first.
         snapshot.sort(Comparator.comparing(target -> target.session.isEmpty()));

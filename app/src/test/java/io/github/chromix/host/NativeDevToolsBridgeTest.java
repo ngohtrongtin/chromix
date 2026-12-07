@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package io.github.chromix;
+package io.github.chromix.host;
 
-
+import io.github.chromix.ScriptEarlyRuntime;
 import io.github.chromix.core.ReloadWorkers;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

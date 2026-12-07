@@ -2,6 +2,9 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeHost;
+import io.github.chromix.host.HostReflection;
 import io.github.chromix.core.ModuleLog;
 import android.app.Activity;
 import android.app.Dialog;

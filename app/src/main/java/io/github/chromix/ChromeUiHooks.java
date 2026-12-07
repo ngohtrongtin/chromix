@@ -1,6 +1,11 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeHostResolver;
+import io.github.chromix.host.HookInstaller;
+import io.github.chromix.host.HookStatus;
+import io.github.chromix.host.HostReflection;
 import io.github.chromix.core.ChromixPolicy;
 import android.app.Activity;
 import android.app.Application;

@@ -2,6 +2,8 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.NativeDevToolsBridge;
 import io.github.chromix.core.CdpErrors;
 import io.github.chromix.core.ScriptDevTools;
 import org.json.JSONArray;

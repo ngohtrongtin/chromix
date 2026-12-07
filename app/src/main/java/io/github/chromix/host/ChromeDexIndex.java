@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import org.jf.dexlib2.DexFileFactory;
 import org.jf.dexlib2.Opcodes;
@@ -18,8 +18,8 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /** Offline DEX discovery. No host class loading, JNI invocation, or version/name guesses. */
-final class ChromeDexIndex {
-    static final int SCHEMA = 10;
+public final class ChromeDexIndex {
+    public static final int SCHEMA = 10;
     static final String TAB = "Lorg/chromium/chrome/browser/tab/Tab;";
     static final String MODEL = "Lorg/chromium/chrome/browser/tabmodel/TabModel;";
     static final String CONTENTS = "Lorg/chromium/content_public/browser/WebContents;";
@@ -32,7 +32,7 @@ final class ChromeDexIndex {
     static final String BROWSER_CONTEXT = "Lorg/chromium/content_public/browser/BrowserContextHandle;";
     static final String PREF_SERVICE = "Lorg/chromium/components/prefs/PrefService;";
     static final String DO_NOT_TRACK_SETTINGS = "Lorg/chromium/chrome/browser/privacy/settings/DoNotTrackSettings;";
-    static final String[] KEYS = {"activity_tab", "activity_from_contents", "tab_selector", "selector_model",
+    public static final String[] KEYS = {"activity_tab", "activity_from_contents", "tab_selector", "selector_model",
             "tab_creator", "create_tab", "frame_id", "frame_url", "settings_title", "settings_title_factory",
             "settings_view", "settings_created", "settings_save", "settings_main", "settings_navigation",
             "settings_open", "settings_close", "fragment_activity", "nav_url", "nav_renderer", "url_spec",
@@ -53,7 +53,7 @@ final class ChromeDexIndex {
             "pref_service_get_string", "pref_service_set_string",
             "pref_service_get_boolean", "pref_service_set_boolean", "pref_service_clear"};
 
-    record Member(String owner, String name, String result, List<String> parameters, boolean isStatic) {
+    public record Member(String owner, String name, String result, List<String> parameters, boolean isStatic) {
         static Member of(MethodReference method, boolean isStatic) {
             return new Member(method.getDefiningClass(), method.getName(), method.getReturnType(),
                     method.getParameterTypes().stream().map(CharSequence::toString).collect(java.util.stream.Collectors.toList()), isStatic);
@@ -61,9 +61,9 @@ final class ChromeDexIndex {
         static Member of(FieldReference field, boolean isStatic) {
             return new Member(field.getDefiningClass(), field.getName(), field.getType(), List.of("@field"), isStatic);
         }
-        boolean isField() { return parameters.equals(List.of("@field")); }
-        String encode() { return owner + "|" + name + "|" + result + "|" + String.join(",", parameters) + "|" + isStatic; }
-        static Member decode(String value) {
+        public boolean isField() { return parameters.equals(List.of("@field")); }
+        public String encode() { return owner + "|" + name + "|" + result + "|" + String.join(",", parameters) + "|" + isStatic; }
+        public static Member decode(String value) {
             String[] parts = value.split("\\|", -1);
             if (parts.length != 5 || !(parts[4].equals("true") || parts[4].equals("false")))
                 throw new IllegalArgumentException("Invalid host member cache");
@@ -71,12 +71,12 @@ final class ChromeDexIndex {
                     Boolean.parseBoolean(parts[4]));
         }
     }
-    record Result(Map<String, Member> members, Map<String, String> failures) { }
+    public record Result(Map<String, Member> members, Map<String, String> failures) { }
     private final Map<String, ClassDef> classes = new HashMap<>();
     private final Map<String, Member> resolved = new LinkedHashMap<>();
     private final Map<String, String> failures = new LinkedHashMap<>();
 
-    static Result scan(List<File> apks) throws IOException {
+    public static Result scan(List<File> apks) throws IOException {
         ChromeDexIndex index = new ChromeDexIndex();
         for (File apk : apks) {
             var container = DexFileFactory.loadDexContainer(apk, Opcodes.getDefault());
@@ -92,7 +92,7 @@ final class ChromeDexIndex {
         return index.discover();
     }
     // Also used by fixtures with renamed classes/methods, without any Android runtime.
-    static Result scanClasses(Collection<? extends ClassDef> definitions) {
+    public static Result scanClasses(Collection<? extends ClassDef> definitions) {
         ChromeDexIndex index = new ChromeDexIndex();
         for (ClassDef definition : definitions) index.classes.put(definition.getType(), definition);
         return index.discover();

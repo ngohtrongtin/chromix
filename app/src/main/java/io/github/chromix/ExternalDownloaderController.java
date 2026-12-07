@@ -1,6 +1,8 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeHost;
 import io.github.chromix.core.DownloadRequest;
 import io.github.chromix.core.ExternalDownloader;
 import io.github.chromix.core.ModuleLog;

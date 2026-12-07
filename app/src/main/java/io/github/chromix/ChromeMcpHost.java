@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.host.ChromeHost;
+import io.github.chromix.host.ChromeHostResolver;
+import io.github.chromix.host.HostReflection;
+import io.github.chromix.host.ScriptBrowser;
 import android.app.Activity;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;

@@ -4,15 +4,15 @@
 -keep class * implements io.github.libxposed.api.XposedInterface$Hooker { *; }
 
 # HookInstaller.Callback reflects on subclass beforeCall/afterCall(Call) overrides
--keep class io.github.chromix.HookInstaller$Call
--keep class io.github.chromix.HookInstaller$Callback { *; }
--keep class * extends io.github.chromix.HookInstaller$Callback {
-    protected void beforeCall(io.github.chromix.HookInstaller$Call);
-    protected void afterCall(io.github.chromix.HookInstaller$Call);
+-keep class io.github.chromix.host.HookInstaller$Call
+-keep class io.github.chromix.host.HookInstaller$Callback { *; }
+-keep class * extends io.github.chromix.host.HookInstaller$Callback {
+    protected void beforeCall(io.github.chromix.host.HookInstaller$Call);
+    protected void afterCall(io.github.chromix.host.HookInstaller$Call);
 }
 
 # Native JNI bridge symbols exported in libchromix_devtools.so
--keep class io.github.chromix.NativeDevToolsBridge {
+-keep class io.github.chromix.host.NativeDevToolsBridge {
     native <methods>;
 }
 

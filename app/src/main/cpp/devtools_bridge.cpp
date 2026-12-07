@@ -351,7 +351,7 @@ std::string jbyteArrayToStd(JNIEnv* env, jbyteArray arr) {
 
 // Background-safe: locates libchrome.so targets and allocates anonymous shadow pages.
 extern "C" JNIEXPORT jstring JNICALL
-Java_io_github_chromix_NativeDevToolsBridge_nativePrepare(JNIEnv* env, jclass) {
+Java_io_github_chromix_host_NativeDevToolsBridge_nativePrepare(JNIEnv* env, jclass) {
     {
         std::lock_guard<std::mutex> lock(g_state_mutex);
         if (g_prepared) return env->NewStringUTF("prepared");
@@ -426,7 +426,7 @@ Java_io_github_chromix_NativeDevToolsBridge_nativePrepare(JNIEnv* env, jclass) {
 
 // Must run on BrowserThread::UI (Android main looper).
 extern "C" JNIEXPORT jstring JNICALL
-Java_io_github_chromix_NativeDevToolsBridge_nativeActivateOnUiThread(JNIEnv* env, jclass) {
+Java_io_github_chromix_host_NativeDevToolsBridge_nativeActivateOnUiThread(JNIEnv* env, jclass) {
     if (g_installed) return env->NewStringUTF("installed");
     bool ready = false;
     {
@@ -455,7 +455,7 @@ Java_io_github_chromix_NativeDevToolsBridge_nativeActivateOnUiThread(JNIEnv* env
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_chromix_NativeDevToolsBridge_nativeUninstall(JNIEnv*, jclass) {
+Java_io_github_chromix_host_NativeDevToolsBridge_nativeUninstall(JNIEnv*, jclass) {
     if (!g_installed) return;
     if (g_pending.child_session) finishPendingBorrow(nullptr);
     g_installed = false;
@@ -482,7 +482,7 @@ Java_io_github_chromix_NativeDevToolsBridge_nativeUninstall(JNIEnv*, jclass) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_chromix_NativeDevToolsBridge_nativeUpdateRoot(JNIEnv* env, jclass,
+Java_io_github_chromix_host_NativeDevToolsBridge_nativeUpdateRoot(JNIEnv* env, jclass,
                                                                  jstring jsecret,
                                                                  jobjectArray jkeys,
                                                                  jobjectArray jsources,
@@ -513,7 +513,7 @@ Java_io_github_chromix_NativeDevToolsBridge_nativeUpdateRoot(JNIEnv* env, jclass
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_io_github_chromix_NativeDevToolsBridge_nativeRemoveRoot(JNIEnv* env, jclass, jstring jsecret) {
+Java_io_github_chromix_host_NativeDevToolsBridge_nativeRemoveRoot(JNIEnv* env, jclass, jstring jsecret) {
     const std::string secret = jstringToStd(env, jsecret);
     if (secret.empty()) return;
     std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -521,7 +521,7 @@ Java_io_github_chromix_NativeDevToolsBridge_nativeRemoveRoot(JNIEnv* env, jclass
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
-Java_io_github_chromix_NativeDevToolsBridge_nativeTakeInherited(JNIEnv* env, jclass, jstring jsid) {
+Java_io_github_chromix_host_NativeDevToolsBridge_nativeTakeInherited(JNIEnv* env, jclass, jstring jsid) {
     const std::string sid = jstringToStd(env, jsid);
     if (sid.empty()) return nullptr;
     InheritedRecord rec;
@@ -549,7 +549,7 @@ Java_io_github_chromix_NativeDevToolsBridge_nativeTakeInherited(JNIEnv* env, jcl
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_io_github_chromix_NativeDevToolsBridge_nativeStatus(JNIEnv* env, jclass) {
+Java_io_github_chromix_host_NativeDevToolsBridge_nativeStatus(JNIEnv* env, jclass) {
     std::string st, bid;
     {
         std::lock_guard<std::mutex> lock(g_state_mutex);

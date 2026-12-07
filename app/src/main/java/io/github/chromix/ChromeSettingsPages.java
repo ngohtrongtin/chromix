@@ -1,5 +1,9 @@
 package io.github.chromix;
 
+
+import io.github.chromix.host.ChromeHostResolver;
+import io.github.chromix.host.HookInstaller;
+import io.github.chromix.host.HostReflection;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;

@@ -1,14 +1,14 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import java.util.*;
 
 /** Read-only entry-point checks and observed callback outcomes, never an installation counter. */
-final class HookStatus {
-    enum Health { OK, PENDING, ERROR, DONE }
+public final class HookStatus {
+    public enum Health { OK, PENDING, ERROR, DONE }
     private enum Phase { WAITING, INSTALLING, ACTIVE, FAILED, REMOVED, ROLLED_BACK, BLOCKED }
-    interface Check { void run() throws Throwable; }
-    static final class Target {
-        final String id, method;
+    public interface Check { void run() throws Throwable; }
+    public static final class Target {
+        public final String id, method;
         Check check;
         boolean checked, completed;
         volatile boolean steady;
@@ -21,9 +21,9 @@ final class HookStatus {
             return completed ? "回调正常" : "入口可用 · 待触发验证";
         }
     }
-    static final class Entry {
-        final String id, group, title, state, target, error;
-        final Health health;
+    public static final class Entry {
+        public final String id, group, title, state, target, error;
+        public final Health health;
         private final String checks;
         Entry(Mutable value) {
             id = value.id; group = value.group; title = value.title; state = state(value);
@@ -37,8 +37,8 @@ final class HookStatus {
             }
             checks = detail.toString();
         }
-        String summary() { return state; }
-        String details() {
+        public String summary() { return state; }
+        public String details() {
             return state + "\n\nHook ID：" + id + "\n入口：" + (target.isEmpty() ? "尚未解析" : target)
                     + checks + (error.isEmpty() ? "" : "\n\n最近异常记录：" + error);
         }
@@ -51,7 +51,7 @@ final class HookStatus {
         Mutable(String id, String group, String title) { this.id = id; this.group = group; this.title = title; }
     }
     private static String runtime = "尚未收到框架加载回调";
-    static synchronized void runtime(String framework, String version, int api, String moduleVersion,
+    public static synchronized void runtime(String framework, String version, int api, String moduleVersion,
             long moduleCode, String process, int pid, boolean reloaded) {
         runtime = "框架：" + framework + " " + version + " · API " + api
                 + "\n已加载模块：" + moduleVersion + " (" + moduleCode + ")"
@@ -59,15 +59,15 @@ final class HookStatus {
         deferred = false;
     }
     private static boolean deferred;
-    static synchronized void reloadDeferred() { deferred = true; }
-    static synchronized boolean isReloadDeferred() { return deferred; }
-    static synchronized String runtime() {
+    public static synchronized void reloadDeferred() { deferred = true; }
+    public static synchronized boolean isReloadDeferred() { return deferred; }
+    public static synchronized String runtime() {
         return runtime
                 + "\n原生子框架继承：" + NativeDevToolsBridge.status()
                 + "\n原生网络策略：" + ChromeNetworkPolicy.runtimeStatus()
                 + (deferred ? "\n上次热重载未执行，请在任务完成并退出模块页面后重试。" : "");
     }
-    static synchronized String runtimeCore() {
+    public static synchronized String runtimeCore() {
         return runtime;
     }
     private static final Map<String, Mutable> entries = new LinkedHashMap<>();
@@ -149,7 +149,7 @@ final class HookStatus {
         return text.toString();
     }
     /** Re-resolve targets and inspect handle metadata without invoking or replacing host methods. */
-    static void check() {
+    public static void check() {
         Map<Target, Check> checks = new LinkedHashMap<>();
         synchronized (HookStatus.class) {
             for (Mutable value : entries.values()) if (value.phase == Phase.ACTIVE)
@@ -168,8 +168,8 @@ final class HookStatus {
             }
         }
     }
-    static synchronized void removed(String id) { get(id).phase = Phase.REMOVED; }
-    static synchronized void unavailable(String group, Throwable failure, boolean rollback) {
+    public static synchronized void removed(String id) { get(id).phase = Phase.REMOVED; }
+    public static synchronized void unavailable(String group, Throwable failure, boolean rollback) {
         for (Mutable value : entries.values()) if (value.group.equals(group)) {
             if (rollback && value.phase == Phase.ACTIVE) { value.phase = Phase.ROLLED_BACK; record(value, failure); }
             else if (value.phase == Phase.WAITING) { value.phase = Phase.BLOCKED; record(value, failure); }
@@ -210,9 +210,9 @@ final class HookStatus {
     private static boolean hasCallbackError(Mutable value) {
         return !value.callbackError.isEmpty() || value.targets.stream().anyMatch(point -> !point.callbackError.isEmpty());
     }
-    static synchronized List<Entry> all() { return entries.values().stream().map(Entry::new).collect(java.util.stream.Collectors.toList()); }
-    static synchronized Entry entry(String id) { return new Entry(get(id)); }
-    static synchronized String summary() {
+    public static synchronized List<Entry> all() { return entries.values().stream().map(Entry::new).collect(java.util.stream.Collectors.toList()); }
+    public static synchronized Entry entry(String id) { return new Entry(get(id)); }
+    public static synchronized String summary() {
         if (entries.values().stream().anyMatch(value -> value.phase == Phase.FAILED || value.phase == Phase.ROLLED_BACK
                 || value.phase == Phase.BLOCKED || (value.phase == Phase.ACTIVE && (hasCallbackError(value)
                 || value.targets.stream().anyMatch(point -> !point.checkError.isEmpty()))))) return "存在异常 · 查看各入口状态";

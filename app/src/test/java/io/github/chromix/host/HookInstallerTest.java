@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import java.lang.reflect.Executable;
 import java.util.Collections;

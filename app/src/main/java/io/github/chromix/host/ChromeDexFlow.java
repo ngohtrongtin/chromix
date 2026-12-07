@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import org.jf.dexlib2.iface.Method;
 import org.jf.dexlib2.iface.instruction.*;

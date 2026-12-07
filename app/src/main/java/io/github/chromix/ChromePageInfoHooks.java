@@ -2,6 +2,11 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeHost;
+import io.github.chromix.host.ChromeHostResolver;
+import io.github.chromix.host.HookInstaller;
+import io.github.chromix.host.HostReflection;
 import io.github.chromix.core.ChromixPolicy;
 import android.app.Activity;
 import android.content.Context;
@@ -23,7 +28,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 /** Reuses Chrome's native PageInfoRowView and PageInfo subpage container for Userscript & AdBlock entries. */
-final class ChromePageInfoHooks {
+public final class ChromePageInfoHooks {
     private static final String TAG_SCRIPTS = "chromix_page_info_scripts";
     private static final String TAG_ADBLOCK = "chromix_page_info_adblock";
     private static final String ROW_CLASS = "org.chromium.components.page_info.PageInfoRowView";
@@ -32,9 +37,9 @@ final class ChromePageInfoHooks {
     private static volatile Method launchMethod;
     private static volatile Method removedMethod;
 
-    enum Tone { ACCENT, SUCCESS, WARNING, MUTED }
-    record RowSummary(String badge, String detail, Tone tone) {
-        String subtitle() {
+    public enum Tone { ACCENT, SUCCESS, WARNING, MUTED }
+    public record RowSummary(String badge, String detail, Tone tone) {
+        public String subtitle() {
             if (badge.isEmpty()) return detail;
             return detail.isEmpty() ? badge : badge + " · " + detail;
         }
@@ -273,7 +278,7 @@ final class ChromePageInfoHooks {
         return scriptSummary(globalEnabled, siteEnabled, matched);
     }
 
-    static RowSummary scriptSummary(boolean globalEnabled, boolean siteEnabled, int matchedCount) {
+    public static RowSummary scriptSummary(boolean globalEnabled, boolean siteEnabled, int matchedCount) {
         if (!globalEnabled) return new RowSummary("已总关闭", "点此开启或管理脚本", Tone.WARNING);
         if (!siteEnabled) return new RowSummary("站点已暂停", "点此恢复或管理脚本", Tone.WARNING);
         if (matchedCount > 0) return new RowSummary("匹配 " + matchedCount, "当前页面已启用", Tone.ACCENT);
@@ -293,7 +298,7 @@ final class ChromePageInfoHooks {
         return adblockSummary(enabled, siteEnabled, status, blocked);
     }
 
-    static RowSummary adblockSummary(boolean enabled, boolean siteEnabled, String status, String blocked) {
+    public static RowSummary adblockSummary(boolean enabled, boolean siteEnabled, String status, String blocked) {
         if (!enabled) return new RowSummary("已关闭", "点此开启广告过滤", Tone.WARNING);
         if (!siteEnabled) return new RowSummary("站点已放行", "点此恢复本站过滤", Tone.WARNING);
         long count = 0;

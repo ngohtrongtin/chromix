@@ -1,6 +1,8 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeNetworkPolicy;
 import io.github.chromix.core.BackupArchive;
 import io.github.chromix.core.DownloadRequest;
 import android.content.ContentValues;
@@ -23,7 +25,7 @@ import java.io.IOException;
 import java.util.UUID;
 
 /** Stored only in Chrome's private data. Backups are explicit and imports are transactional. */
-public final class ScriptStore extends SQLiteOpenHelper {
+public final class ScriptStore extends SQLiteOpenHelper implements ChromeNetworkPolicy.PolicySource {
     public static final int MAX_SCRIPTS = 100;
     public static final int MAX_BACKUP_BYTES = BackupArchive.MAX_BACKUP_BYTES;
     private volatile long valuesRevision;
@@ -324,7 +326,7 @@ public final class ScriptStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE module_settings (section TEXT PRIMARY KEY, payload TEXT NOT NULL)");
     }
 
-    boolean webRtcBlocked() {
+    @Override public boolean webRtcBlocked() {
         Boolean cached = cachedWebRtcBlocked;
         if (cached != null) return cached;
         try (Cursor c = getReadableDatabase().query("module_settings", new String[]{"payload"},
@@ -347,7 +349,7 @@ public final class ScriptStore extends SQLiteOpenHelper {
         cachedWebRtcBlocked = blocked;
     }
 
-    boolean quicDisabled() {
+    @Override public boolean quicDisabled() {
         Boolean cached = cachedQuicDisabled;
         if (cached != null) return cached;
         try (Cursor c = getReadableDatabase().query("module_settings", new String[]{"payload"},

@@ -1,6 +1,15 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.host.ChromeHost;
+import io.github.chromix.host.ChromeHostResolver;
+import io.github.chromix.host.ChromeNetworkPolicy;
+import io.github.chromix.host.HookInstaller;
+import io.github.chromix.host.HookStatus;
+import io.github.chromix.host.HostReflection;
+import io.github.chromix.host.NativeDevToolsBridge;
+import io.github.chromix.host.StartupScriptNavigation;
 import io.github.chromix.core.ChromixPolicy;
 import io.github.chromix.core.ModuleLog;
 import io.github.chromix.core.ModuleLogStore;
@@ -102,7 +111,17 @@ public final class ChromixModule extends XposedModule {
         userscripts = new ScriptEngine(app, store, moduleLog);
         NativeDevToolsBridge.prepareAndActivate(getModuleApplicationInfo());
         if (knownObserver == null) {
-            startupNavigation = new StartupScriptNavigation(store, userscripts);
+            startupNavigation = new StartupScriptNavigation(new StartupScriptNavigation.Delegate() {
+                @Override public boolean isWebUrl(String url) { return UserScript.webUri(url) != null; }
+                @Override public boolean hasDocumentStartScript(String url) {
+                    return store.allowed("global")
+                            && store.all().stream().anyMatch(e -> e.script.runAt.equals("document-start") && store.runnable(e, url));
+                }
+                @Override public boolean earlyReady(Object contents) { return userscripts.earlyReady(contents); }
+                @Override public void prepareNavigation(Object contents, int tabId, long deadline) {
+                    userscripts.prepareNavigation(contents, tabId, deadline);
+                }
+            });
             try { startupNavigation.watchLaunch(); }
             catch (RuntimeException failure) { error("STARTUP_INTENT", failure); }
         }

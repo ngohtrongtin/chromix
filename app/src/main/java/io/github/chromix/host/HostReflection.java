@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.host;
 
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
@@ -18,7 +18,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Host reflection only: no dependency on either Xposed API generation. */
-final class HostReflection {
+public final class HostReflection {
     private HostReflection() { }
     private record Key(String name, List<Class<?>> types, boolean staticCall) { }
     private static final class Members {
@@ -30,26 +30,26 @@ final class HostReflection {
     private static final Map<Class<?>, Members> cache = new ConcurrentHashMap<>();
     private static Members members(Class<?> type) { return cache.computeIfAbsent(type, ignored -> new Members()); }
 
-    static Class<?> findClass(String name, ClassLoader loader) {
+    public static Class<?> findClass(String name, ClassLoader loader) {
         try { return Class.forName(name, false, loader); }
         catch (ClassNotFoundException failure) { throw new Failure(failure); }
     }
-    static Class<?> findClassIfExists(String name, ClassLoader loader) {
+    public static Class<?> findClassIfExists(String name, ClassLoader loader) {
         try { return Class.forName(name, false, loader); }
         catch (ClassNotFoundException missing) { return null; }
     }
-    static Method findMethodExact(Class<?> type, String name, Class<?>... parameters) {
+    public static Method findMethodExact(Class<?> type, String name, Class<?>... parameters) {
         for (Class<?> current = type; current != null; current = current.getSuperclass()) {
             try { Method method = current.getDeclaredMethod(name, parameters); method.setAccessible(true); return method; }
             catch (NoSuchMethodException ignored) { }
         }
         throw new Failure(new NoSuchMethodException(type.getName() + "#" + name));
     }
-    static Object callMethod(Object owner, String name, Object... args) {
+    public static Object callMethod(Object owner, String name, Object... args) {
         Objects.requireNonNull(owner);
         return invoke(resolve(owner.getClass(), name, false, args), owner, args);
     }
-    static Object callStaticMethod(Class<?> type, String name, Object... args) {
+    public static Object callStaticMethod(Class<?> type, String name, Object... args) {
         return invoke(resolve(type, name, true, args), null, args);
     }
     private static Object invoke(Method method, Object owner, Object[] args) {
@@ -57,7 +57,7 @@ final class HostReflection {
         catch (InvocationTargetException failure) { throw new Failure(failure.getCause()); }
         catch (ReflectiveOperationException failure) { throw new Failure(failure); }
     }
-    static Object newInstance(Class<?> type, Object... args) {
+    public static Object newInstance(Class<?> type, Object... args) {
         Key key = key("<init>", false, args);
         Constructor<?> constructor = members(type).constructors.computeIfAbsent(key, ignored -> {
             Constructor<?> found = choose(Arrays.asList(type.getDeclaredConstructors()), args);
@@ -65,7 +65,7 @@ final class HostReflection {
         });
         return construct(constructor, args);
     }
-    static Object newInstance(Class<?> type, Class<?>[] parameters, Object... args) {
+    public static Object newInstance(Class<?> type, Class<?>[] parameters, Object... args) {
         try {
             Constructor<?> constructor = type.getDeclaredConstructor(parameters);
             constructor.setAccessible(true); return construct(constructor, args);
@@ -169,15 +169,15 @@ final class HostReflection {
             throw new Failure(new NoSuchFieldException(type.getName() + "#" + name));
         });
     }
-    static Object getObjectField(Object owner, String name) {
+    public static Object getObjectField(Object owner, String name) {
         try { return field(owner.getClass(), name).get(owner); }
         catch (IllegalAccessException failure) { throw new Failure(failure); }
     }
-    static void setObjectField(Object owner, String name, Object value) {
+    public static void setObjectField(Object owner, String name, Object value) {
         try { field(owner.getClass(), name).set(owner, value); }
         catch (IllegalAccessException failure) { throw new Failure(failure); }
     }
-    static int getIntField(Object owner, String name) { return (Integer) getObjectField(owner, name); }
+    public static int getIntField(Object owner, String name) { return (Integer) getObjectField(owner, name); }
 
     private static final ReferenceQueue<Object> collected = new ReferenceQueue<>();
     private static final Map<IdentityReference, Map<String, Object>> extras = new HashMap<>();
@@ -192,20 +192,20 @@ final class HostReflection {
         }
     }
     private static void reap() { Object reference; while ((reference = collected.poll()) != null) extras.remove(reference); }
-    static synchronized Object getAdditionalInstanceField(Object owner, String key) {
+    public static synchronized Object getAdditionalInstanceField(Object owner, String key) {
         reap(); Map<String, Object> values = extras.get(new IdentityReference(owner, false));
         return values == null ? null : values.get(key);
     }
-    static synchronized void setAdditionalInstanceField(Object owner, String key, Object value) {
+    public static synchronized void setAdditionalInstanceField(Object owner, String key, Object value) {
         reap(); extras.computeIfAbsent(new IdentityReference(owner, true), ignored -> new HashMap<>()).put(key, value);
     }
-    static synchronized Object removeAdditionalInstanceField(Object owner, String key) {
+    public static synchronized Object removeAdditionalInstanceField(Object owner, String key) {
         reap(); IdentityReference reference = new IdentityReference(owner, false);
         Map<String, Object> values = extras.get(reference);
         if (values == null) return null;
         Object value = values.remove(key); if (values.isEmpty()) extras.remove(reference); return value;
     }
-    static final class Failure extends RuntimeException {
-        Failure(Throwable cause) { super("Host reflection failed", cause); }
+    public static final class Failure extends RuntimeException {
+        public Failure(Throwable cause) { super("Host reflection failed", cause); }
     }
 }
