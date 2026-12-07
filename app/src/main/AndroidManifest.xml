@@ -1,6 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries>
         <package android:name="com.android.chrome" />
+        <package android:name="org.lsposed.manager" />
+        <package android:name="io.github.lsposed.manager" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="module" />
+        </intent>
     </queries>
     <application
         android:name=".HomeApplication"

@@ -14,8 +14,10 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -28,6 +30,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -35,6 +40,13 @@ import io.github.libxposed.service.HookedTarget;
 import io.github.libxposed.service.XposedService;
 
 public final class MainActivity extends Activity {
+    enum HeroAction { NONE, ACTIVATE_MODULE, REQUEST_SCOPE, OPEN_CHROME }
+
+    private static final String[] LSPOSED_PACKAGES = {
+            "org.lsposed.manager",
+            "io.github.lsposed.manager"
+    };
+
     private final ExecutorService reader = Executors.newSingleThreadExecutor();
     private final Runnable refresh = this::refresh;
     private int generation;
@@ -46,7 +58,7 @@ public final class MainActivity extends Activity {
     private TextView chromeValue, chromeSub, frameworkValue, frameworkSub;
     private CompoundButton hideIconToggle;
     private boolean bindingHideIcon;
-    private boolean canOpenChrome;
+    private HeroAction heroAction = HeroAction.NONE;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -126,9 +138,7 @@ public final class MainActivity extends Activity {
         openChromeBtn = nativeUi.button(this, true);
         openChromeBtn.setText("打开 Chrome");
         openChromeBtn.setVisibility(View.GONE);
-        openChromeBtn.setOnClickListener(v -> {
-            if (canOpenChrome) openChrome();
-        });
+        openChromeBtn.setOnClickListener(v -> performHeroAction());
         statusCard.addView(openChromeBtn, below(16));
 
         // 2. Environment 2x2 Bento grid
@@ -261,19 +271,22 @@ public final class MainActivity extends Activity {
             String headline = "模块未激活";
             String detail = "请在 LSPosed 管理器中激活模块并勾选 Chrome";
             int tone = 0; // 0 = inactive (red), 1 = warning (amber), 2 = active & ready (green/accent)
+            HeroAction nextAction = HeroAction.ACTIVATE_MODULE;
             long bindGraceRemainingMs = 0L;
             if (service != null) {
                 try {
                     name = service.getFrameworkName() + " " + service.getFrameworkVersion();
                     level = "API " + service.getApiVersion();
                     headline = "模块已激活";
-                    String[] chromeInfo = chromeStatus(service);
-                    detail = chromeInfo[0];
-                    tone = "ok".equals(chromeInfo[1]) ? 2 : 1;
+                    ChromeStatus chromeStatus = chromeStatus(service);
+                    detail = chromeStatus.detail;
+                    tone = chromeStatus.tone;
+                    nextAction = resolveHeroAction(true, chromeInstalled, chromeStatus.hasScope);
                 } catch (RuntimeException unavailable) {
                     headline = "模块状态异常";
                     detail = "Xposed 服务暂不可用";
                     tone = 1;
+                    nextAction = HeroAction.ACTIVATE_MODULE;
                 }
             } else if (!app.everBound) {
                 long elapsed = android.os.SystemClock.elapsedRealtime() - app.startedAt;
@@ -283,6 +296,7 @@ public final class MainActivity extends Activity {
                     headline = "正在检测";
                     detail = "正在连接 Xposed 框架…";
                     tone = 2;
+                    nextAction = HeroAction.NONE;
                 }
             }
             String version = browser, chromeHint = chromeInstalled ? "目标宿主" : "请先安装 Chrome";
@@ -290,7 +304,7 @@ public final class MainActivity extends Activity {
             String currentHeadline = headline, currentDetail = detail;
             int currentTone = tone;
             long nextDelayMs = bindGraceRemainingMs > 0L ? bindGraceRemainingMs : (service != null ? 5000L : 2000L);
-            boolean activeAndInstalled = service != null && chromeInstalled;
+            HeroAction finalAction = nextAction;
             runOnUiThread(() -> {
                 if (generation != request) return;
                 chromeValue.setText(version);
@@ -299,12 +313,122 @@ public final class MainActivity extends Activity {
                 frameworkSub.setText(apiLabel);
                 if (!currentHeadline.contentEquals(status.getText())) status.setText(currentHeadline);
                 if (!currentDetail.contentEquals(statusDetail.getText())) statusDetail.setText(currentDetail);
-                canOpenChrome = activeAndInstalled;
-                openChromeBtn.setVisibility(activeAndInstalled ? View.VISIBLE : View.GONE);
+                heroAction = finalAction;
+                updateHeroButton(finalAction);
                 applyStatusTone(currentTone);
                 status.postDelayed(refresh, nextDelayMs);
             });
         });
+    }
+
+    static HeroAction resolveHeroAction(boolean serviceBound, boolean chromeInstalled, boolean hasScope) {
+        if (!serviceBound) return HeroAction.ACTIVATE_MODULE;
+        if (!chromeInstalled) return HeroAction.NONE;
+        return hasScope ? HeroAction.OPEN_CHROME : HeroAction.REQUEST_SCOPE;
+    }
+
+    static String moduleDeepLink(String packageName, int uid) {
+        int userId = Math.max(0, uid / 100000);
+        return "module://" + packageName + ":" + userId;
+    }
+
+    private void updateHeroButton(HeroAction action) {
+        switch (action) {
+            case ACTIVATE_MODULE -> {
+                openChromeBtn.setText("前往 LSPosed 激活");
+                openChromeBtn.setVisibility(View.VISIBLE);
+            }
+            case REQUEST_SCOPE -> {
+                openChromeBtn.setText("前往 LSPosed 勾选作用域");
+                openChromeBtn.setVisibility(View.VISIBLE);
+            }
+            case OPEN_CHROME -> {
+                openChromeBtn.setText("打开 Chrome");
+                openChromeBtn.setVisibility(View.VISIBLE);
+            }
+            case NONE -> openChromeBtn.setVisibility(View.GONE);
+        }
+    }
+
+    private void performHeroAction() {
+        switch (heroAction) {
+            case OPEN_CHROME -> openChrome();
+            case ACTIVATE_MODULE -> {
+                if (!openLsposedModulePage()) {
+                    NativeUi.snackbar(openChromeBtn,
+                            "未检测到独立 LSPosed 管理器，请从通知栏或 Root 管理器打开 LSPosed 并激活 chromix",
+                            null, null);
+                }
+            }
+            case REQUEST_SCOPE -> {
+                if (openLsposedModulePage()) return;
+                XposedService service = app.framework;
+                if (service != null && requestChromeScope(service)) return;
+                NativeUi.snackbar(openChromeBtn,
+                        "未检测到独立 LSPosed 管理器，请从通知栏或 Root 管理器打开 LSPosed 并勾选 Chrome",
+                        null, null);
+            }
+            case NONE -> { }
+        }
+    }
+
+    private boolean openLsposedModulePage() {
+        PackageManager pm = getPackageManager();
+        Uri moduleUri = Uri.parse(moduleDeepLink(BuildConfig.APPLICATION_ID, Process.myUid()));
+        List<Intent> candidates = new ArrayList<>();
+
+        Intent viewModule = new Intent(Intent.ACTION_VIEW, moduleUri)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.content.pm.ResolveInfo resolved = pm.resolveActivity(viewModule, PackageManager.MATCH_DEFAULT_ONLY);
+        if (resolved != null && resolved.activityInfo != null
+                && !BuildConfig.APPLICATION_ID.equals(resolved.activityInfo.packageName)) {
+            candidates.add(viewModule);
+        }
+        for (String pkg : LSPOSED_PACKAGES) {
+            Intent launch = pm.getLaunchIntentForPackage(pkg);
+            if (launch == null) continue;
+            candidates.add(new Intent(launch)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(moduleUri)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            candidates.add(new Intent(launch).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+
+        for (Intent intent : candidates) {
+            try {
+                startActivity(intent);
+                return true;
+            } catch (RuntimeException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private boolean requestChromeScope(XposedService service) {
+        try {
+            service.requestScope(Collections.singletonList(ChromixPolicy.PACKAGE),
+                    new XposedService.OnScopeEventListener() {
+                        @Override public void onScopeRequestApproved(List<String> approved) {
+                            runOnUiThread(() -> {
+                                NativeUi.snackbar(openChromeBtn, "已授权 Chrome 作用域", null, null);
+                                refresh();
+                            });
+                        }
+
+                        @Override public void onScopeRequestFailed(String message) {
+                            runOnUiThread(() -> {
+                                String hint = message == null || message.isEmpty()
+                                        ? "请在 LSPosed 管理器中为 chromix 勾选 Chrome 作用域"
+                                        : "作用域请求失败（" + message + "），请在 LSPosed 中手动勾选 Chrome";
+                                NativeUi.snackbar(openChromeBtn, hint, null, null);
+                            });
+                        }
+                    });
+            NativeUi.snackbar(openChromeBtn, "已在 LSPosed 发起 Chrome 作用域授权请求", null, null);
+            return true;
+        } catch (RuntimeException failure) {
+            return false;
+        }
     }
 
     private void openChrome() {
@@ -349,19 +473,21 @@ public final class MainActivity extends Activity {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
     }
 
-    private String[] chromeStatus(XposedService service) {
+    private record ChromeStatus(String detail, int tone, boolean hasScope) { }
+
+    private ChromeStatus chromeStatus(XposedService service) {
         for (HookedTarget target : service.getRunningTargets()) {
             if (!ChromixPolicy.PACKAGE.equals(target.getProcessName())) continue;
             return switch (target.getState()) {
-                case UP_TO_DATE -> new String[]{"Chrome 已加载 · 引擎与桥接就绪", "ok"};
-                case STALE -> new String[]{"Chrome 正在运行旧版模块，请重启 Chrome", "warn"};
-                case RELOADING -> new String[]{"Chrome 正在重载模块", "warn"};
-                case FAILED -> new String[]{"Chrome 重载失败，请重启 Chrome", "warn"};
+                case UP_TO_DATE -> new ChromeStatus("Chrome 已加载 · 引擎与桥接就绪", 2, true);
+                case STALE -> new ChromeStatus("Chrome 正在运行旧版模块，请重启 Chrome", 1, true);
+                case RELOADING -> new ChromeStatus("Chrome 正在重载模块", 1, true);
+                case FAILED -> new ChromeStatus("Chrome 重载失败，请重启 Chrome", 1, true);
             };
         }
         return service.getScope().contains(ChromixPolicy.PACKAGE)
-                ? new String[]{"已勾选 Chrome 作用域 · 引擎就绪", "ok"}
-                : new String[]{"未勾选 Chrome 作用域，请在 LSPosed 中启用", "warn"};
+                ? new ChromeStatus("已勾选 Chrome 作用域 · 引擎就绪", 2, true)
+                : new ChromeStatus("未勾选 Chrome 作用域，请在 LSPosed 中启用", 1, false);
     }
 
     private record TileRefs(LinearLayout card, TextView value, TextView sub) { }
