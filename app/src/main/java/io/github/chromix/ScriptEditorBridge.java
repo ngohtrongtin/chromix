@@ -56,7 +56,7 @@ final class ScriptEditorBridge {
         String[] packages = context.getPackageManager().getPackagesForUid(uid);
         if (packages == null) return false;
         for (String pkg : packages) {
-            if (BuildConfig.APPLICATION_ID.equals(pkg) || ProbePolicy.PACKAGE.equals(pkg)) return true;
+            if (BuildConfig.APPLICATION_ID.equals(pkg) || ChromixPolicy.PACKAGE.equals(pkg)) return true;
         }
         return false;
     }

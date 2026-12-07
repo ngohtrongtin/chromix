@@ -92,7 +92,7 @@ final class BackupTransferController {
     void exportModuleLog(Activity activity) {
         try {
             String chromeVersion = "未知";
-            try { chromeVersion = activity.getPackageManager().getPackageInfo(ProbePolicy.PACKAGE, 0).versionName; }
+            try { chromeVersion = activity.getPackageManager().getPackageInfo(ChromixPolicy.PACKAGE, 0).versionName; }
             catch (Exception ignored) { }
             String header = "Module: " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")"
                     + " | Chrome: " + chromeVersion
@@ -164,7 +164,7 @@ final class BackupTransferController {
             if (output != null) output.cleanup();
             return true;
         }
-        android.util.Log.i(ProbePolicy.LOG_TAG, "US_FILE_RESULT request=" + request
+        android.util.Log.i(ChromixPolicy.LOG_TAG, "US_FILE_RESULT request=" + request
                 + " data=" + (data != null && data.getData() != null)
                 + " clips=" + (data == null || data.getClipData() == null ? 0 : data.getClipData().getItemCount()));
         Uri uri;

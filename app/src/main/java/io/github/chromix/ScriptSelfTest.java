@@ -225,7 +225,7 @@ final class ScriptSelfTest {
     ScriptSelfTest(Application application) {
         this.application = application;
         reset(EnumSet.of(Group.CORE, Group.FRAMES, Group.STORAGE_NET, Group.LIFECYCLE), false);
-        try { browser = application.getPackageManager().getPackageInfo(ProbePolicy.PACKAGE, 0).versionName; }
+        try { browser = application.getPackageManager().getPackageInfo(ChromixPolicy.PACKAGE, 0).versionName; }
         catch (Exception ignored) { }
     }
 
@@ -433,7 +433,7 @@ final class ScriptSelfTest {
                 if (target == null || target.isFinishing() || target.isDestroyed()) { finish(run, "启动页面已关闭", true); return; }
                 try {
                     Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(preparedServer.root + "warmup"))
-                            .setPackage(ProbePolicy.PACKAGE).putExtra("create_new_tab", true);
+                            .setPackage(ChromixPolicy.PACKAGE).putExtra("create_new_tab", true);
                     target.startActivity(intent);
                     summary = run.savePicker ? "运行中；保存测试出现后按提示操作：第一次保存，第二次取消。"
                             : "运行中，请保持测试标签页在前台；完成后返回此页查看报告。"; changed();

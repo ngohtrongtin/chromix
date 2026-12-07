@@ -338,8 +338,8 @@ final class AboutPage {
     static void openUrl(Activity activity, String url) {
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            if (ProbePolicy.PACKAGE.equals(activity.getPackageName())) {
-                intent.setPackage(ProbePolicy.PACKAGE);
+            if (ChromixPolicy.PACKAGE.equals(activity.getPackageName())) {
+                intent.setPackage(ChromixPolicy.PACKAGE);
             }
             activity.startActivity(intent);
         } catch (RuntimeException failure) {

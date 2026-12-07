@@ -17,8 +17,8 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-public final class ChromeProbe extends XposedModule {
-    private static final String TAG = ProbePolicy.LOG_TAG;
+public final class ChromixModule extends XposedModule {
+    private static final String TAG = ChromixPolicy.LOG_TAG;
     private static final String OBSERVER =
             "org.chromium.content.browser.webcontents.WebContentsObserverProxy";
     // Public RenderFrameHost::LifecycleState, not the internal C++ lifecycle enum.
@@ -53,7 +53,7 @@ public final class ChromeProbe extends XposedModule {
     }
 
     private void initializeProcess(ModuleLoadedParam param, boolean reloaded) {
-        targetProcess = ProbePolicy.PACKAGE.equals(param.getProcessName());
+        targetProcess = ChromixPolicy.PACKAGE.equals(param.getProcessName());
         if (!targetProcess) return;
         HookInstaller.initialize(this);
         HookStatus.runtime(getFrameworkName(), getFrameworkVersion(), getApiVersion(),
@@ -63,7 +63,7 @@ public final class ChromeProbe extends XposedModule {
     }
 
     @Override public void onPackageReady(PackageReadyParam param) {
-        if (!targetProcess || !param.isFirstPackage() || !ProbePolicy.PACKAGE.equals(param.getPackageName())
+        if (!targetProcess || !param.isFirstPackage() || !ChromixPolicy.PACKAGE.equals(param.getPackageName())
                 || !packageReady.compareAndSet(false, true)) return;
         attachHook = HookInstaller.find(Application.class, "attach", Context.class,
                 new HookInstaller.Callback("attach") {
@@ -71,7 +71,7 @@ public final class ChromeProbe extends XposedModule {
                         if (hook.hasThrowable()) return;
                         try {
                             Context context = (Context) hook.args[0];
-                            if (!ProbePolicy.PACKAGE.equals(context.getPackageName())
+                            if (!ChromixPolicy.PACKAGE.equals(context.getPackageName())
                                     || !attached.compareAndSet(false, true)) return;
                             HookHandle handle = attachHook;
                             attachHook = null;
@@ -161,7 +161,7 @@ public final class ChromeProbe extends XposedModule {
     }
 
     @Override public void onHotReloaded(HotReloadedParam param) {
-        if (!ProbePolicy.PACKAGE.equals(param.getProcessName())) {
+        if (!ChromixPolicy.PACKAGE.equals(param.getProcessName())) {
             targetProcess = false;
             return;
         }
@@ -203,7 +203,7 @@ public final class ChromeProbe extends XposedModule {
     private static void logVersion(Context context) {
         // Version information is diagnostic only; loading depends on available host entry points.
         try {
-            PackageInfo info = context.getPackageManager().getPackageInfo(ProbePolicy.PACKAGE, 0);
+            PackageInfo info = context.getPackageManager().getPackageInfo(ChromixPolicy.PACKAGE, 0);
             log("VERSION version=" + info.versionName + " code=" + info.getLongVersionCode() + " gate=disabled");
         } catch (Exception failure) {
             log("VERSION unavailable gate=disabled");

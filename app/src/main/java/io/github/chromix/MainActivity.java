@@ -246,7 +246,7 @@ public final class MainActivity extends Activity {
             String browser;
             boolean chromeInstalled;
             try {
-                browser = getPackageManager().getPackageInfo(ProbePolicy.PACKAGE, 0).versionName;
+                browser = getPackageManager().getPackageInfo(ChromixPolicy.PACKAGE, 0).versionName;
                 chromeInstalled = true;
             } catch (PackageManager.NameNotFoundException e) {
                 browser = "未安装";
@@ -303,7 +303,7 @@ public final class MainActivity extends Activity {
     }
 
     private void openChrome() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(ProbePolicy.PACKAGE);
+        Intent launch = getPackageManager().getLaunchIntentForPackage(ChromixPolicy.PACKAGE);
         if (launch == null) {
             NativeUi.snackbar(openChromeBtn, "未找到 Chrome 启动入口", null, null);
             return;
@@ -346,7 +346,7 @@ public final class MainActivity extends Activity {
 
     private String[] chromeStatus(XposedService service) {
         for (HookedTarget target : service.getRunningTargets()) {
-            if (!ProbePolicy.PACKAGE.equals(target.getProcessName())) continue;
+            if (!ChromixPolicy.PACKAGE.equals(target.getProcessName())) continue;
             return switch (target.getState()) {
                 case UP_TO_DATE -> new String[]{"Chrome 已加载 · 引擎与桥接就绪", "ok"};
                 case STALE -> new String[]{"Chrome 正在运行旧版模块，请重启 Chrome", "warn"};
@@ -354,7 +354,7 @@ public final class MainActivity extends Activity {
                 case FAILED -> new String[]{"Chrome 重载失败，请重启 Chrome", "warn"};
             };
         }
-        return service.getScope().contains(ProbePolicy.PACKAGE)
+        return service.getScope().contains(ChromixPolicy.PACKAGE)
                 ? new String[]{"已勾选 Chrome 作用域 · 引擎就绪", "ok"}
                 : new String[]{"未勾选 Chrome 作用域，请在 LSPosed 中启用", "warn"};
     }

@@ -411,7 +411,7 @@ final class ScriptManagerPage {
         scriptOption(choices, 3, 4, "搜索", "浏览 Greasy Fork", "在 Chrome 中搜索并直接点击安装", () -> {
             dialog.dismiss();
             activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://greasyfork.org/zh-CN"))
-                    .setPackage(ProbePolicy.PACKAGE));
+                    .setPackage(ChromixPolicy.PACKAGE));
         });
 
         LinearLayout footer = ui.actions(layout);

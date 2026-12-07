@@ -1,5 +1,5 @@
 # LSPosed API 102 entry point loaded via META-INF/xposed/java_init.list
--keep class io.github.chromix.ChromeProbe { *; }
+-keep class io.github.chromix.ChromixModule { *; }
 -keep class * extends io.github.libxposed.api.XposedModule { *; }
 -keep class * implements io.github.libxposed.api.XposedInterface$Hooker { *; }
 

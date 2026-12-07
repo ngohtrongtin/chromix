@@ -218,10 +218,10 @@ public final class ScriptEngine {
         try {
             mcp.restorePersisted();
             if (mcp.enabled()) {
-                Log.i(ProbePolicy.LOG_TAG, "MCP_AUTO_START lan=" + mcp.lanEnabled() + " port=" + mcp.httpPort());
+                Log.i(ChromixPolicy.LOG_TAG, "MCP_AUTO_START lan=" + mcp.lanEnabled() + " port=" + mcp.httpPort());
             }
         } catch (Throwable err) {
-            Log.i(ProbePolicy.LOG_TAG, "MCP_AUTO_START_FAILED " + err.getMessage());
+            Log.i(ChromixPolicy.LOG_TAG, "MCP_AUTO_START_FAILED " + err.getMessage());
         }
     }
 
@@ -261,7 +261,7 @@ public final class ScriptEngine {
         }
         if (restored.dispatched) {
             restored.failure = null;
-            Log.i(ProbePolicy.LOG_TAG, "US_PAGE_RESUMED");
+            Log.i(ChromixPolicy.LOG_TAG, "US_PAGE_RESUMED");
         }
     }
 
@@ -1568,7 +1568,7 @@ public final class ScriptEngine {
         } catch (Throwable failure) {
             main.removeCallbacks(timeout);
             if (completed.compareAndSet(false, true)) callback.accept(null);
-            Log.i(ProbePolicy.LOG_TAG, "US_EVALUATE_FAILED type=" + failure.getClass().getSimpleName());
+            Log.i(ChromixPolicy.LOG_TAG, "US_EVALUATE_FAILED type=" + failure.getClass().getSimpleName());
         }
     }
 }

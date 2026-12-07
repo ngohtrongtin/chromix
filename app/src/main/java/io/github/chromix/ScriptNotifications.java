@@ -164,7 +164,7 @@ final class ScriptNotifications {
                 Intent open = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(notice.zombieUrl))
                         .setPackage(context.getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try { context.startActivity(open); }
-                catch (RuntimeException failure) { android.util.Log.w(ProbePolicy.LOG_TAG, "无法打开离页通知链接"); }
+                catch (RuntimeException failure) { android.util.Log.w(ChromixPolicy.LOG_TAG, "无法打开离页通知链接"); }
             }
             return; // The old document never receives a zombie click.
         }

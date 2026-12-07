@@ -354,7 +354,7 @@ final class HookStatusPage {
 
     private String chromeVersion() {
         try {
-            String v = activity.getPackageManager().getPackageInfo(ProbePolicy.PACKAGE, 0).versionName;
+            String v = activity.getPackageManager().getPackageInfo(ChromixPolicy.PACKAGE, 0).versionName;
             return v == null || v.isEmpty() ? "未知" : v;
         } catch (Exception ignored) {
             return "未知";

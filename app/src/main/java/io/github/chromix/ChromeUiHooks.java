@@ -125,7 +125,7 @@ public final class ChromeUiHooks {
                         if (id != MENU_ID && id != ADBLOCK_MENU_ID) ChromeDownloadHooks.exitMenuScope(hook.args[1]);
                     }
                 });
-        Log.i(ProbePolicy.LOG_TAG, "US_MENU_HOOK_READY");
+        Log.i(ChromixPolicy.LOG_TAG, "US_MENU_HOOK_READY");
     }
 
     private static void installSettings(ClassLoader loader, NativeScriptUi ui) {
@@ -151,7 +151,7 @@ public final class ChromeUiHooks {
                             addSetting(preference, category, context, "scripts", "用户脚本", "管理、导入和编辑用户脚本", 0);
                             addSetting(preference, category, context, "adblock", "广告拦截", "网络过滤、元素隐藏和订阅", 1);
                             addSetting(preference, category, context, "module", "模块设置", "脚本设置、备份与恢复、调试", 2);
-                            Log.i(ProbePolicy.LOG_TAG, "US_SETTINGS_ENTRY_ADDED");
+                            Log.i(ChromixPolicy.LOG_TAG, "US_SETTINGS_ENTRY_ADDED");
                         });
                     }
                 });
@@ -170,7 +170,7 @@ public final class ChromeUiHooks {
                     });
             ScriptDownloadPicker.host(HostReflection.findClass(settings, loader));
         }
-        Log.i(ProbePolicy.LOG_TAG, "US_SETTINGS_HOOK_READY");
+        Log.i(ChromixPolicy.LOG_TAG, "US_SETTINGS_HOOK_READY");
     }
 
     private static int beforeBasics(Object screen) {
@@ -218,10 +218,10 @@ public final class ChromeUiHooks {
     }
     private static void log(Throwable failure) {
         HookInstaller.error(failure);
-        Log.i(ProbePolicy.LOG_TAG, "US_UI_FAILED type=" + failure.getClass().getName());
-        if (failure instanceof LinkageError) Log.i(ProbePolicy.LOG_TAG, "US_UI_LINKAGE " + failure.getMessage());
+        Log.i(ChromixPolicy.LOG_TAG, "US_UI_FAILED type=" + failure.getClass().getName());
+        if (failure instanceof LinkageError) Log.i(ChromixPolicy.LOG_TAG, "US_UI_LINKAGE " + failure.getMessage());
         for (StackTraceElement frame : failure.getStackTrace()) {
-            if (frame.getClassName().startsWith("io.github.chromix")) Log.i(ProbePolicy.LOG_TAG, "US_UI_AT " + frame);
+            if (frame.getClassName().startsWith("io.github.chromix")) Log.i(ChromixPolicy.LOG_TAG, "US_UI_AT " + frame);
         }
     }
 }

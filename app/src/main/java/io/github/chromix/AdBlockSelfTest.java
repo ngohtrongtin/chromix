@@ -161,7 +161,7 @@ final class AdBlockSelfTest {
 
     AdBlockSelfTest(Context context, AdBlockEngine.Factory factory) {
         this.context = context; this.factory = factory;
-        try { browser = context.getPackageManager().getPackageInfo(ProbePolicy.PACKAGE, 0).versionName; }
+        try { browser = context.getPackageManager().getPackageInfo(ChromixPolicy.PACKAGE, 0).versionName; }
         catch (Exception ignored) { }
         reset(EnumSet.of(Group.OFFLINE, Group.WEB_FILTER, Group.SCRIPTLET_OOPIF), false);
     }
@@ -423,7 +423,7 @@ final class AdBlockSelfTest {
                 try {
                     run.connectStartedAt = SystemClock.elapsedRealtime();
                     activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl))
-                            .setPackage(ProbePolicy.PACKAGE).putExtra("create_new_tab", true));
+                            .setPackage(ChromixPolicy.PACKAGE).putExtra("create_new_tab", true));
                     summary = "正在检查 Chrome 网页，请保持测试标签页在前台。"; changed();
                 } catch (RuntimeException failure) { finish(run, "无法打开测试页：" + AdBlockService.message(failure), false); }
             });

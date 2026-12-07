@@ -92,7 +92,7 @@ final class ScriptPagePanel {
                 host.dismiss();
                 activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
                         "https://greasyfork.org/scripts/by-site/" + Uri.encode(java.net.URI.create(url).getHost())))
-                        .setPackage(ProbePolicy.PACKAGE));
+                        .setPackage(ChromixPolicy.PACKAGE));
             });
         }
         ui.iconAction(siteRow, "设置", "用户脚本设置", () -> { host.dismiss(); ui.pages.openFromPanel(activity, "scripts"); });

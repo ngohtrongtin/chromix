@@ -35,7 +35,7 @@ final class HookInstaller {
     }
     static void log(String message) {
         XposedInterface api = framework;
-        if (api != null) api.log(4, ProbePolicy.LOG_TAG, message);
+        if (api != null) api.log(4, ChromixPolicy.LOG_TAG, message);
     }
 
     static final class Call {

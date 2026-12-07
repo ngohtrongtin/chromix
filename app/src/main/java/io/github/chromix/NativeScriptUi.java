@@ -163,7 +163,7 @@ public final class NativeScriptUi {
             context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
             if (ripple.resourceId != 0) view.setBackground(context.getDrawable(ripple.resourceId));
             view.setOnClickListener(v -> attempt(context, () -> context.startActivity(
-                    new Intent(Intent.ACTION_VIEW, Uri.parse(link[1])).setPackage(ProbePolicy.PACKAGE))));
+                    new Intent(Intent.ACTION_VIEW, Uri.parse(link[1])).setPackage(ChromixPolicy.PACKAGE))));
             row.addView(view, new LinearLayout.LayoutParams(-2, -2));
         }
     }
@@ -437,8 +437,8 @@ public final class NativeScriptUi {
                 prefs.row(about, "版本号", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")",
                         () -> attempt(activity, () -> activity.startActivity(
                                 new Intent(Intent.ACTION_VIEW, Uri.parse(OpenSourceLicenses.REPO_URL))
-                                        .setPackage(ProbePolicy.PACKAGE))));
-                prefs.row(about, "已验证 Chrome", ProbePolicy.TESTED_VERSION, null);
+                                        .setPackage(ChromixPolicy.PACKAGE))));
+                prefs.row(about, "已验证 Chrome", ChromixPolicy.TESTED_VERSION, null);
             }
             case "chrome_settings", "downloader_settings" -> {
                 Object entries = prefs.category("快捷入口");

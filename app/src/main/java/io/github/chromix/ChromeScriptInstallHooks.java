@@ -33,13 +33,13 @@ final class ChromeScriptInstallHooks {
                     hook.setResult(null);
                     result.invoke(hook.args[5], Boolean.TRUE);
                     ui.post(show);
-                    Log.i(ProbePolicy.LOG_TAG, "US_INSTALL_LINK_INTERCEPTED");
+                    Log.i(ChromixPolicy.LOG_TAG, "US_INSTALL_LINK_INTERCEPTED");
                 } catch (Throwable failure) {
                     HookInstaller.error(failure);
-                    Log.i(ProbePolicy.LOG_TAG, "US_INSTALL_LINK_FAILED type=" + failure.getClass().getName());
+                    Log.i(ChromixPolicy.LOG_TAG, "US_INSTALL_LINK_FAILED type=" + failure.getClass().getName());
                 }
             }
         });
-        Log.i(ProbePolicy.LOG_TAG, "US_INSTALL_LINK_HOOK_READY");
+        Log.i(ChromixPolicy.LOG_TAG, "US_INSTALL_LINK_HOOK_READY");
     }
 }

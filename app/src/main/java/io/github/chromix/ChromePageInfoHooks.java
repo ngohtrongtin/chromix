@@ -71,12 +71,12 @@ final class ChromePageInfoHooks {
                 try {
                     attach(hook.thisObject, ui);
                 } catch (Throwable failure) {
-                    Log.w(ProbePolicy.LOG_TAG, "PAGE_INFO_ATTACH_FAILED: " + failure.getClass().getSimpleName());
+                    Log.w(ChromixPolicy.LOG_TAG, "PAGE_INFO_ATTACH_FAILED: " + failure.getClass().getSimpleName());
                 }
             }
         });
         active = true;
-        Log.i(ProbePolicy.LOG_TAG, "US_PAGE_INFO_HOOK_READY subpage=" + (launchMethod != null));
+        Log.i(ChromixPolicy.LOG_TAG, "US_PAGE_INFO_HOOK_READY subpage=" + (launchMethod != null));
     }
 
     private static void attach(Object controller, NativeScriptUi ui) {
@@ -375,7 +375,7 @@ final class ChromePageInfoHooks {
             if (cleanupRef[0] != null) {
                 try { cleanupRef[0].run(); } catch (Throwable ignored) { }
             }
-            Log.w(ProbePolicy.LOG_TAG, "PAGE_INFO_SUBPAGE_FAILED: " + failure.getClass().getSimpleName());
+            Log.w(ChromixPolicy.LOG_TAG, "PAGE_INFO_SUBPAGE_FAILED: " + failure.getClass().getSimpleName());
             return false;
         }
     }

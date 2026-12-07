@@ -75,7 +75,7 @@ public final class ScriptEditorActivity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String caller = getCallingPackage();
-        if (!ProbePolicy.PACKAGE.equals(caller) && !BuildConfig.APPLICATION_ID.equals(caller)) {
+        if (!ChromixPolicy.PACKAGE.equals(caller) && !BuildConfig.APPLICATION_ID.equals(caller)) {
             setResult(RESULT_CANCELED);
             finish();
             return;
