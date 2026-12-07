@@ -73,6 +73,7 @@ jobs:
       release_mode: ${{ steps.release_meta.outputs.mode }}
       release_tag: ${{ steps.release_meta.outputs.tag }}
       release_version_name: ${{ steps.release_meta.outputs.version_name }}
+      release_artifact_name: ${{ steps.artifacts.outputs.release_artifact_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -201,9 +202,11 @@ jobs:
         run: rm -f "${RUNNER_TEMP}/release.keystore"
 
       - name: Collect APK artifacts and checksums
+        id: artifacts
         env:
           BUILD_VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
           RELEASE_MODE: ${{ steps.release_meta.outputs.mode }}
+          SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/chromix-${BUILD_VERSION_NAME}-debug.apk"
@@ -219,10 +222,25 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
+          if [ "${SIGNING_ENABLED}" = "true" ]; then
+            CI_ARTIFACT_NAME="chromix-${BUILD_VERSION_NAME}-debug-and-release-apks"
+          else
+            CI_ARTIFACT_NAME="chromix-${BUILD_VERSION_NAME}-debug-apk"
+          fi
+          if [ "${RELEASE_MODE}" = "prerelease" ]; then
+            RELEASE_ARTIFACT_NAME="chromix-${BUILD_VERSION_NAME}-prerelease-apks"
+          else
+            RELEASE_ARTIFACT_NAME="chromix-${BUILD_VERSION_NAME}-release-apk"
+          fi
+          {
+            echo "ci_artifact_name=${CI_ARTIFACT_NAME}"
+            echo "release_artifact_name=${RELEASE_ARTIFACT_NAME}"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Upload CI APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: chromix-apk
+          name: ${{ steps.artifacts.outputs.ci_artifact_name }}
           path: dist/*
           retention-days: 30
 
@@ -230,7 +248,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: chromix-release
+          name: ${{ steps.artifacts.outputs.release_artifact_name }}
           path: release-dist/*
           retention-days: 30
 
@@ -253,7 +271,7 @@ jobs:
       - name: Download Release APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: chromix-release
+          name: ${{ needs.android-build.outputs.release_artifact_name }}
           path: release-dist
 
       - name: Prepare release notes header
