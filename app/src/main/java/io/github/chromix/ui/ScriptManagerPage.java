@@ -1,7 +1,10 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 
 
+
+import io.github.chromix.BuildConfig;
+import io.github.chromix.ScriptEditorActivity;
 import io.github.chromix.script.ScriptDraft;
 import io.github.chromix.script.ScriptEditorBridge;
 import io.github.chromix.script.ScriptEditorBuffer;

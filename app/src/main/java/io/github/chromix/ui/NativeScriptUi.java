@@ -1,9 +1,11 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 
 
 
 
+
+import io.github.chromix.BuildConfig;
 import io.github.chromix.script.ScriptDetails;
 import io.github.chromix.script.ScriptDownloadPicker;
 import io.github.chromix.script.ScriptEngine;
@@ -286,7 +288,7 @@ public final class NativeScriptUi {
 
     private boolean closed;
 
-    boolean busyForReload() {
+    public boolean busyForReload() {
         if (ScriptDownloadPicker.busy() || transfers.isBusy() || updater.isBusy() || pages.hasAttachedPage()) return true;
         for (List<WeakReference<Dialog>> list : windows.values()) {
             for (WeakReference<Dialog> ref : list) {
@@ -301,7 +303,7 @@ public final class NativeScriptUi {
 
     void runFile(Runnable action) { transfers.runFile(action); }
 
-    void close() {
+    public void close() {
         closed = true;
         main.removeCallbacksAndMessages(null);
         icons.close(); transfers.close(); network.shutdownNow();

@@ -1,6 +1,6 @@
 package io.github.chromix.host;
 
-import io.github.chromix.HookStatusPage;
+import io.github.chromix.ui.HookStatusPage;
 import org.junit.Before;
 import org.junit.Test;
 import static org.junit.Assert.*;

@@ -1,6 +1,9 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.ui.AboutPage;
+import io.github.chromix.ui.NativeUi;
 import io.github.chromix.core.ChromixPolicy;
 import android.app.Activity;
 import android.content.ComponentName;

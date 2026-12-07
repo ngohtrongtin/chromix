@@ -2,7 +2,7 @@
 package io.github.chromix.adblock;
 
 
-import io.github.chromix.AdBlockPageLogPage;
+import io.github.chromix.ui.AdBlockPageLogPage;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;

@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 
 
@@ -25,19 +25,19 @@ import java.util.List;
 
 /** Host UI contracts resolved from the installed APK; missing entry points fail per feature. */
 public final class ChromeUiHooks {
-    static final String[] GROUPS = {"网页菜单", "网站控件", "下载内容", "设置", "脚本安装", "下载"};
+    public static final String[] GROUPS = {"网页菜单", "网站控件", "下载内容", "设置", "脚本安装", "下载"};
     private static final int MENU_ID = 0x00cf0101;
     private static final int ADBLOCK_MENU_ID = 0x00cf0102;
     private static final String CATEGORY_KEY = "chrome_probe_module";
     private static volatile java.lang.ref.WeakReference<Activity> lastResumed = new java.lang.ref.WeakReference<>(null);
     private ChromeUiHooks() {}
 
-    static Activity lastResumedActivity() {
+    public static Activity lastResumedActivity() {
         Activity activity = lastResumed.get();
         return activity == null || activity.isFinishing() || activity.isDestroyed() ? null : activity;
     }
 
-    static Application.ActivityLifecycleCallbacks installLifecycle(NativeScriptUi ui, ScriptEngine engine, AdBlockService adblock) {
+    public static Application.ActivityLifecycleCallbacks installLifecycle(NativeScriptUi ui, ScriptEngine engine, AdBlockService adblock) {
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks() {
             public void onActivityCreated(Activity a, Bundle b) { safely(() -> ui.notificationIntent(a.getIntent())); }
@@ -70,7 +70,7 @@ public final class ChromeUiHooks {
         return lifecycle;
     }
 
-    static void install(ClassLoader loader, NativeScriptUi ui) {
+    public static void install(ClassLoader loader, NativeScriptUi ui) {
         installGroup("网页菜单", () -> installMenu(loader, ui));
         installGroup("网站控件", () -> ChromePageInfoHooks.install(ui));
         installGroup("下载内容", () -> ChromeDownloadHooks.installMenu(ui));

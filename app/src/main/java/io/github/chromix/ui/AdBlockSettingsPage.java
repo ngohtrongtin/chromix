@@ -1,7 +1,9 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 
 
+
+import io.github.chromix.BuildConfig;
 import io.github.chromix.script.ScriptSelfTest;
 import io.github.chromix.adblock.AdBlockSelfTest;
 import android.app.Activity;

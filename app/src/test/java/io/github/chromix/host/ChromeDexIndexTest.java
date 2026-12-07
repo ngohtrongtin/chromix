@@ -1,6 +1,6 @@
 package io.github.chromix.host;
 
-import io.github.chromix.ChromePageInfoHooks;
+import io.github.chromix.ui.ChromePageInfoHooks;
 import org.jf.dexlib2.Opcode;
 import org.jf.dexlib2.immutable.ImmutableClassDef;
 import org.jf.dexlib2.immutable.ImmutableField;

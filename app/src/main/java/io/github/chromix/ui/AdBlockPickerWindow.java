@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 import android.app.Activity;
 import android.app.Dialog;

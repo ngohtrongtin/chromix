@@ -1,5 +1,7 @@
 package io.github.chromix;
 
+
+import io.github.chromix.ui.AboutPage;
 import android.app.Activity;
 import android.os.Bundle;
 

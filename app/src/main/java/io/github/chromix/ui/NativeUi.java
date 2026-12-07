@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -19,17 +19,17 @@ import android.widget.FrameLayout;
 import android.widget.Switch;
 
 /** Framework widgets with module-owned geometry and a separate host color snapshot. */
-final class NativeUi {
+public final class NativeUi {
     private static final int[][] ENABLED_STATES = {{-android.R.attr.state_enabled}, {}};
 
-    static boolean dark(Context context) {
+    public static boolean dark(Context context) {
         TypedValue value = new TypedValue();
         if (context.getTheme().resolveAttribute(android.R.attr.isLightTheme, value, true)) return value.data == 0;
         return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    static Context settingsContext(Context context) {
+    public static Context settingsContext(Context context) {
         if (context instanceof ThemeContext) return context;
         return new ThemeContext(context, palette(context));
     }
@@ -58,58 +58,58 @@ final class NativeUi {
         return new UiPalette(context);
     }
 
-    static int dp(Context context, int value) {
+    public static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
-    static int color(Context context, int attribute) {
+    public static int color(Context context, int attribute) {
         if (attribute == android.R.attr.textColorPrimary) return palette(context).text;
         if (attribute == android.R.attr.textColorSecondary) return palette(context).secondaryText;
         throw new IllegalArgumentException("Unknown native UI color");
     }
-    static int accent(Context context) { return palette(context).primary; }
-    static int onAccent(Context context) { return palette(context).onPrimary; }
-    static int error(Context context) { return palette(context).error; }
-    static int onError(Context context) { return palette(context).onError; }
-    static int errorContainer(Context context) { return palette(context).errorContainer; }
-    static int onErrorContainer(Context context) { return palette(context).onErrorContainer; }
-    static int disabledContainer(Context context) { return palette(context).disabledContainer; }
-    static int disabledContent(Context context) { return palette(context).disabledContent; }
-    static int warning(Context context) { return palette(context).warning; }
-    static int warningContainer(Context context) { return palette(context).warningContainer; }
-    static int success(Context context) { return palette(context).success; }
-    static int successContainer(Context context) { return palette(context).successContainer; }
-    static int divider(Context context) { return palette(context).divider; }
-    static int outlineVariant(Context context) { return palette(context).outlineVariant; }
-    static int secondaryContainer(Context context) { return palette(context).secondaryContainer; }
-    static int onSecondaryContainer(Context context) { return palette(context).onSecondaryContainer; }
-    static int inverseSurface(Context context) { return palette(context).inverseSurface; }
-    static int inverseOnSurface(Context context) { return palette(context).inverseOnSurface; }
-    static int inversePrimary(Context context) { return palette(context).inversePrimary; }
-    static int surfaceHighest(Context context) { return palette(context).surfaceHighest; }
-    static int groupSurface(Context context) { return palette(context).group; }
-    static int surface(Context context) { return palette(context).surface; }
-    static int dialogSurface(Context context) { return palette(context).dialogSurface; }
-    static int panelSurface(Context context) { return palette(context).panel; }
-    static int readableWidth(Context context, int maxDp) {
+    public static int accent(Context context) { return palette(context).primary; }
+    public static int onAccent(Context context) { return palette(context).onPrimary; }
+    public static int error(Context context) { return palette(context).error; }
+    public static int onError(Context context) { return palette(context).onError; }
+    public static int errorContainer(Context context) { return palette(context).errorContainer; }
+    public static int onErrorContainer(Context context) { return palette(context).onErrorContainer; }
+    public static int disabledContainer(Context context) { return palette(context).disabledContainer; }
+    public static int disabledContent(Context context) { return palette(context).disabledContent; }
+    public static int warning(Context context) { return palette(context).warning; }
+    public static int warningContainer(Context context) { return palette(context).warningContainer; }
+    public static int success(Context context) { return palette(context).success; }
+    public static int successContainer(Context context) { return palette(context).successContainer; }
+    public static int divider(Context context) { return palette(context).divider; }
+    public static int outlineVariant(Context context) { return palette(context).outlineVariant; }
+    public static int secondaryContainer(Context context) { return palette(context).secondaryContainer; }
+    public static int onSecondaryContainer(Context context) { return palette(context).onSecondaryContainer; }
+    public static int inverseSurface(Context context) { return palette(context).inverseSurface; }
+    public static int inverseOnSurface(Context context) { return palette(context).inverseOnSurface; }
+    public static int inversePrimary(Context context) { return palette(context).inversePrimary; }
+    public static int surfaceHighest(Context context) { return palette(context).surfaceHighest; }
+    public static int groupSurface(Context context) { return palette(context).group; }
+    public static int surface(Context context) { return palette(context).surface; }
+    public static int dialogSurface(Context context) { return palette(context).dialogSurface; }
+    public static int panelSurface(Context context) { return palette(context).panel; }
+    public static int readableWidth(Context context, int maxDp) {
         return Math.min(context.getResources().getDisplayMetrics().widthPixels, dp(context, maxDp));
     }
-    static GradientDrawable surface(Context context, int radius) { return shape(context, surface(context), radius); }
-    static GradientDrawable dialogBackground(Context context) {
+    public static GradientDrawable surface(Context context, int radius) { return shape(context, surface(context), radius); }
+    public static GradientDrawable dialogBackground(Context context) {
         GradientDrawable bg = shape(context, dialogSurface(context), 28);
         if (palette(context).dark) {
             bg.setStroke(Math.max(1, dp(context, 1)), outlineVariant(context));
         }
         return bg;
     }
-    static GradientDrawable shape(Context context, int color, int radius) {
+    public static GradientDrawable shape(Context context, int color, int radius) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color); shape.setCornerRadius(dp(context, radius));
         return shape;
     }
 
     /** M3 Expressive grouped-list item shape: 20dp outer corners, 5dp inner corners. */
-    static GradientDrawable groupedItemShape(Context context, int color, int index, int total) {
+    public static GradientDrawable groupedItemShape(Context context, int color, int index, int total) {
         float top = dp(context, index == 0 ? 20 : 5);
         float bottom = dp(context, index == total - 1 ? 20 : 5);
         GradientDrawable shape = new GradientDrawable();
@@ -121,10 +121,10 @@ final class NativeUi {
     static ColorStateList enabledColors(int color) {
         return new ColorStateList(ENABLED_STATES, new int[]{(color & 0xffffff) | 0x61000000, color});
     }
-    static void selectable(View view) {
+    public static void selectable(View view) {
         selectable(view, 0);
     }
-    static void selectable(View view, int radius) {
+    public static void selectable(View view, int radius) {
         int tint = accent(view.getContext());
         view.setForeground(new RippleDrawable(ColorStateList.valueOf((tint & 0xffffff) | 0x20000000),
                 null, shape(view.getContext(), Color.WHITE, radius)));
@@ -147,7 +147,7 @@ final class NativeUi {
     Button button(Context context) { return button(context, false); }
 
     /** M3 Filled button (primary=true) or Filled Tonal button (primary=false), 40dp visual pill in 48dp target. */
-    Button button(Context context, boolean primary) {
+    public Button button(Context context, boolean primary) {
         Context themed = settingsContext(context);
         return primary
                 ? pillButton(themed, accent(themed), Color.TRANSPARENT, onAccent(themed), false)
@@ -173,13 +173,13 @@ final class NativeUi {
     }
 
     /** M3 Filled Danger pill (40dp visual height, 48dp touch target) using error / onError semantic roles. */
-    Button dangerButton(Context context) {
+    public Button dangerButton(Context context) {
         Context themed = settingsContext(context);
         return pillButton(themed, error(themed), Color.TRANSPARENT, onError(themed), false);
     }
 
     /** M3 Filled Tonal pill (40dp visual height, 48dp touch target) using secondaryContainer / onSecondaryContainer. */
-    Button tonalButton(Context context) {
+    public Button tonalButton(Context context) {
         Context themed = settingsContext(context);
         return pillButton(themed, secondaryContainer(themed), Color.TRANSPARENT, onSecondaryContainer(themed), false);
     }
@@ -253,7 +253,7 @@ final class NativeUi {
     }
 
     /** Creates an M3 Basic Dialog root container with 28dp Extra Large shape and 24dp outer padding. */
-    static android.widget.LinearLayout dialogContainer(Context context) {
+    public static android.widget.LinearLayout dialogContainer(Context context) {
         Context themed = settingsContext(context);
         android.widget.LinearLayout box = new android.widget.LinearLayout(themed);
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -264,7 +264,7 @@ final class NativeUi {
     }
 
     /** M3 Basic Dialog hero icon badge (44dp circular container + 22dp vector icon) for non-color affordance. */
-    static View dialogHeroIcon(Context context, String iconName, int containerColor, int iconColor) {
+    public static View dialogHeroIcon(Context context, String iconName, int containerColor, int iconColor) {
         Context themed = settingsContext(context);
         FrameLayout badge = new FrameLayout(themed);
         badge.setBackground(shape(themed, containerColor, 22));
@@ -284,7 +284,7 @@ final class NativeUi {
     }
 
     /** M3 Dialog headline (20sp medium, onSurface, accessibilityHeading). */
-    static android.widget.TextView dialogTitle(Context context, String text, boolean centered) {
+    public static android.widget.TextView dialogTitle(Context context, String text, boolean centered) {
         Context themed = settingsContext(context);
         android.widget.TextView title = new android.widget.TextView(themed);
         title.setText(text);
@@ -297,7 +297,7 @@ final class NativeUi {
     }
 
     /** M3 Dialog supporting text (14sp onSurfaceVariant, 1.42 line spacing). */
-    static android.widget.TextView dialogBody(Context context, String text, boolean centered) {
+    public static android.widget.TextView dialogBody(Context context, String text, boolean centered) {
         Context themed = settingsContext(context);
         android.widget.TextView body = new android.widget.TextView(themed);
         body.setText(text);
@@ -309,7 +309,7 @@ final class NativeUi {
     }
 
     /** Applies system-bar and display-cutout insets as padding while allowing edge-to-edge scrolling. */
-    static void applySystemBarInsets(View target) {
+    public static void applySystemBarInsets(View target) {
         if (target instanceof android.view.ViewGroup group) group.setClipToPadding(false);
         final int padL = target.getPaddingLeft();
         final int padT = target.getPaddingTop();
@@ -334,7 +334,7 @@ final class NativeUi {
     }
 
     /** Presents a Dialog with unified M3 window sizing (280dp..maxWidthDp), transparent chrome, and dim scrim. */
-    static void presentDialog(android.app.Activity activity, android.app.Dialog dialog, View content, int maxWidthDp) {
+    public static void presentDialog(android.app.Activity activity, android.app.Dialog dialog, View content, int maxWidthDp) {
         Context ctx = content.getContext();
         dialog.setContentView(content);
         dialog.show();
@@ -467,7 +467,7 @@ final class NativeUi {
     }
 
     /** Non-blocking M3 Snackbar overlay with optional action button; falls back to Toast if unattached. */
-    static void snackbar(View anchor, String message, String actionLabel, Runnable action) {
+    public static void snackbar(View anchor, String message, String actionLabel, Runnable action) {
         if (anchor == null) return;
         Context context = settingsContext(anchor.getContext());
         android.view.ViewGroup host = findSnackbarHost(anchor);
@@ -568,7 +568,7 @@ final class NativeUi {
         card.setClipToOutline(true);
         return card;
     }
-    CompoundButton toggle(Context context) {
+    public CompoundButton toggle(Context context) {
         context = settingsContext(context);
         Switch toggle = new Switch(context);
         toggle.setShowText(false); toggle.setTextSize(16);
@@ -624,9 +624,9 @@ final class NativeUi {
     }
 
     /** M3 Outlined Text Field wrapper with persistent label, focus/error border states, optional trailing tonal pill, and inline helper/error text. */
-    final class OutlinedField {
-        final android.widget.LinearLayout root;
-        final EditText input;
+    public final class OutlinedField {
+        public final android.widget.LinearLayout root;
+        public final EditText input;
         private final android.widget.TextView labelView;
         private final android.widget.LinearLayout box;
         private final android.widget.TextView supporting;
@@ -706,7 +706,7 @@ final class NativeUi {
             return this;
         }
 
-        void setError(String message) {
+        public void setError(String message) {
             hasError = message != null && !message.isEmpty();
             String shown = hasError ? message : helperText;
             supporting.setText(shown);
@@ -728,7 +728,7 @@ final class NativeUi {
         }
     }
 
-    OutlinedField outlinedField(Context context, String label, String hint, String helperText,
+    public OutlinedField outlinedField(Context context, String label, String hint, String helperText,
                                 boolean noAutofill, String trailingLabel, Runnable trailingAction) {
         return new OutlinedField(context, label, hint, helperText, noAutofill, trailingLabel, trailingAction);
     }

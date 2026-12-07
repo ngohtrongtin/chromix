@@ -1,9 +1,11 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 
 
 
 
+
+import io.github.chromix.BuildConfig;
 import io.github.chromix.script.DocumentResult;
 import io.github.chromix.script.ScriptFile;
 import io.github.chromix.script.ScriptStore;

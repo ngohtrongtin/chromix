@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 import android.content.Context;
 import android.content.res.ColorStateList;

@@ -1,6 +1,9 @@
-package io.github.chromix;
+package io.github.chromix.ui;
 
 
+
+import io.github.chromix.BuildConfig;
+import io.github.chromix.R;
 import io.github.chromix.core.ChromixPolicy;
 import io.github.chromix.core.OpenSourceLicenses;
 import android.app.Activity;
@@ -25,7 +28,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /** Full-width Material 3 About and Open-Source Licenses screens for the chromix app. */
-final class AboutPage {
+public final class AboutPage {
     private static final int ICON_BACK = 0;
     private static final int ICON_CODE = 1;
     private static final int ICON_COPYRIGHT = 2;
@@ -36,12 +39,12 @@ final class AboutPage {
 
     private AboutPage() { }
 
-    static View chevronView(Context context, int tint) {
+    public static View chevronView(Context context, int tint) {
         return new VectorGlyphView(context, ICON_CHEVRON, tint);
     }
 
-    static GradientDrawable heroCardBackground(Context context, int baseColor, int tintColor,
-                                               boolean dark, int radiusDp) {
+    public static GradientDrawable heroCardBackground(Context context, int baseColor, int tintColor,
+                                                      boolean dark, int radiusDp) {
         int topColor = blendColor(baseColor, tintColor, dark ? 0.16f : 0.10f);
         int bottomColor = blendColor(baseColor, tintColor, dark ? 0.32f : 0.22f);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -50,7 +53,7 @@ final class AboutPage {
         return bg;
     }
 
-    static View buildAboutScreen(Activity activity, Runnable openLicenses) {
+    public static View buildAboutScreen(Activity activity, Runnable openLicenses) {
         int bg = activity.getColor(R.color.home_background);
         int cardBg = activity.getColor(R.color.home_panel);
         int accent = activity.getColor(R.color.home_accent);
@@ -133,7 +136,7 @@ final class AboutPage {
         return scroll;
     }
 
-    static View buildLicensesScreen(Activity activity) {
+    public static View buildLicensesScreen(Activity activity) {
         int bg = activity.getColor(R.color.home_background);
         int cardBg = activity.getColor(R.color.home_panel);
         int accent = activity.getColor(R.color.home_accent);

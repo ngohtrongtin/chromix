@@ -3,6 +3,8 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.ui.NativeUi;
 import io.github.chromix.script.ScriptEditorBridge;
 import io.github.chromix.script.UserScript;
 import io.github.chromix.script.UserscriptLanguage;
@@ -54,13 +56,13 @@ import io.github.rosemoe.sora.widget.schemes.SchemeVS2019;
  * SettingsActivity never mixes third-party editor resources or androidx classes.
  */
 public final class ScriptEditorActivity extends Activity {
-    static final String EXTRA_BRIDGE_BUNDLE = "bridge_bundle";
-    static final String EXTRA_BRIDGE_KEY = "io";
-    static final String EXTRA_TITLE = "title";
-    static final String EXTRA_DARK = "dark";
-    static final String EXTRA_TOKEN = "token";
-    static final String EXTRA_FALLBACK_SOURCE = "fallback_source";
-    static final String RESULT_SAVED_INLINE = "saved_inline";
+    public static final String EXTRA_BRIDGE_BUNDLE = "bridge_bundle";
+    public static final String EXTRA_BRIDGE_KEY = "io";
+    public static final String EXTRA_TITLE = "title";
+    public static final String EXTRA_DARK = "dark";
+    public static final String EXTRA_TOKEN = "token";
+    public static final String EXTRA_FALLBACK_SOURCE = "fallback_source";
+    public static final String RESULT_SAVED_INLINE = "saved_inline";
 
     private IBinder bridge;
     private String token = "";
