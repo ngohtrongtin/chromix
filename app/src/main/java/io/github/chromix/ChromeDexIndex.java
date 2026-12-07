@@ -19,7 +19,7 @@ import java.util.function.Predicate;
 
 /** Offline DEX discovery. No host class loading, JNI invocation, or version/name guesses. */
 final class ChromeDexIndex {
-    static final int SCHEMA = 9;
+    static final int SCHEMA = 10;
     static final String TAB = "Lorg/chromium/chrome/browser/tab/Tab;";
     static final String MODEL = "Lorg/chromium/chrome/browser/tabmodel/TabModel;";
     static final String CONTENTS = "Lorg/chromium/content_public/browser/WebContents;";

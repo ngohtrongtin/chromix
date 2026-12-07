@@ -21,17 +21,28 @@ final class ChromeHostResolver {
     private static volatile boolean preparing;
     private static volatile Map<String, AccessibleObject> bindings = Map.of();
     private static volatile Map<String, String> failures = Map.of();
+    private static volatile Map<String, Integer> themeAttrs = Map.of();
+    private static volatile String hostPackage = "";
     private static final Set<String> reported = ConcurrentHashMap.newKeySet();
+    private record CachedState(ChromeDexIndex.Result dex, Map<String, Integer> themeAttrs) { }
     private ChromeHostResolver() { }
 
     static boolean ready() { return ready; }
     static boolean preparing() { return preparing; }
     static boolean has(String key) { return bindings.containsKey(key); }
+    static int themeAttr(Context host, String name) {
+        if (host == null || name == null || hostPackage.isEmpty() || !hostPackage.equals(host.getPackageName())) {
+            return 0;
+        }
+        return themeAttrs.getOrDefault(name, 0);
+    }
     static void prepare(Context context, ClassLoader loader, Runnable complete) {
         preparing = true;
+        hostPackage = context.getPackageName();
         ReloadWorkers.thread(() -> {
             Map<String, AccessibleObject> methods = new LinkedHashMap<>();
             Map<String, String> errors = new LinkedHashMap<>();
+            Map<String, Integer> resolvedTheme = Map.of();
             try {
                 List<File> apks = new ArrayList<>();
                 var info = context.getApplicationInfo();
@@ -40,29 +51,34 @@ final class ChromeHostResolver {
                 apks.sort(Comparator.comparing(File::getAbsolutePath));
                 String fastKey = fastFingerprint(apks);
                 AtomicFile cache = new AtomicFile(new File(context.getCodeCacheDir(), "chromix-host-bindings.properties"));
-                ChromeDexIndex.Result result = read(cache, "fastFingerprint", fastKey);
-                boolean cached = result != null && valid(result, loader);
-                if (!cached) result = null;
+                CachedState cachedState = read(cache, "fastFingerprint", fastKey);
+                boolean cached = cachedState != null && valid(cachedState.dex(), loader);
+                if (!cached) cachedState = null;
                 String fingerprint = fastKey;
-                if (result == null) {
+                if (cachedState == null) {
                     fingerprint = fingerprint(apks);
-                    result = read(cache, "fingerprint", fingerprint);
-                    cached = result != null && valid(result, loader);
-                    if (!cached) result = ChromeDexIndex.scan(apks);
+                    cachedState = read(cache, "fingerprint", fingerprint);
+                    cached = cachedState != null && valid(cachedState.dex(), loader);
+                    if (!cached) {
+                        cachedState = new CachedState(ChromeDexIndex.scan(apks), ChromeThemeAttrs.scan(apks));
+                    }
                 }
+                ChromeDexIndex.Result result = cachedState.dex();
+                resolvedTheme = cachedState.themeAttrs();
                 for (var entry : result.members().entrySet()) {
                     try { methods.put(entry.getKey(), bind(entry.getValue(), loader)); }
                     catch (ReflectiveOperationException | LinkageError error) { errors.put(entry.getKey(), error.getClass().getSimpleName()); }
                 }
                 errors.putAll(result.failures());
-                if (!cached) write(cache, fastKey, fingerprint, result);
+                if (!cached) write(cache, fastKey, fingerprint, cachedState);
                 HookInstaller.log("HOST_RESOLVE source=" + (cached ? "cache" : "dex") + " available=" + methods.size()
-                        + " unavailable=" + errors.keySet() + " apk=" + fingerprint.substring(0, 12));
+                        + " unavailable=" + errors.keySet() + " themeAttrs=" + resolvedTheme.size()
+                        + " apk=" + fingerprint.substring(0, 12));
             } catch (Exception | LinkageError error) {
                 for (String key : ChromeDexIndex.KEYS) errors.putIfAbsent(key, error.getClass().getSimpleName());
                 HookInstaller.log("HOST_RESOLVE_FAILED type=" + error.getClass().getName());
             } finally {
-                bindings = Map.copyOf(methods); failures = Map.copyOf(errors);
+                bindings = Map.copyOf(methods); failures = Map.copyOf(errors); themeAttrs = Map.copyOf(resolvedTheme);
                 // UI installation completes before a hot reload may retire this generation.
                 new Handler(Looper.getMainLooper()).post(() -> {
                     try { ready = true; complete.run(); } finally { preparing = false; }
@@ -148,7 +164,7 @@ final class ChromeHostResolver {
         for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value & 255));
         return hex.toString();
     }
-    private static ChromeDexIndex.Result read(AtomicFile cache, String keyName, String expected) {
+    private static CachedState read(AtomicFile cache, String keyName, String expected) {
         try (InputStream input = cache.openRead()) {
             Properties values = new Properties(); values.load(input);
             if (!expected.equals(values.getProperty(keyName))) return null;
@@ -163,17 +179,25 @@ final class ChromeHostResolver {
                     errors.put(key, error);
                 }
             }
-            return new ChromeDexIndex.Result(Map.copyOf(members), Map.copyOf(errors));
+            Map<String, Integer> theme = new LinkedHashMap<>();
+            for (String role : ChromeThemeAttrs.ROLES) {
+                String encoded = values.getProperty("theme." + role);
+                if (encoded != null && !encoded.isEmpty()) {
+                    theme.put(role, Integer.parseUnsignedInt(encoded, 16));
+                }
+            }
+            return new CachedState(new ChromeDexIndex.Result(Map.copyOf(members), Map.copyOf(errors)), Map.copyOf(theme));
         } catch (IOException | RuntimeException error) { return null; }
     }
-    private static void write(AtomicFile cache, String fastKey, String fingerprint, ChromeDexIndex.Result result) {
+    private static void write(AtomicFile cache, String fastKey, String fingerprint, CachedState state) {
         FileOutputStream stream = null;
         try {
             Properties values = new Properties();
             values.setProperty("fastFingerprint", fastKey);
             values.setProperty("fingerprint", fingerprint);
-            result.members().forEach((key, member) -> values.setProperty("member." + key, member.encode()));
-            result.failures().forEach((key, error) -> values.setProperty("error." + key, error));
+            state.dex().members().forEach((key, member) -> values.setProperty("member." + key, member.encode()));
+            state.dex().failures().forEach((key, error) -> values.setProperty("error." + key, error));
+            state.themeAttrs().forEach((role, id) -> values.setProperty("theme." + role, Integer.toHexString(id)));
             stream = cache.startWrite(); values.store(stream, "Chrome host bindings; no browsing or script data"); cache.finishWrite(stream);
         } catch (IOException error) { if (stream != null) cache.failWrite(stream); }
     }

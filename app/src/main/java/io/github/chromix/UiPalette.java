@@ -133,9 +133,23 @@ final class UiPalette {
 
     private static int semantic(Context host, String name, int frameworkId, int fallback) {
         int named = host.getResources().getIdentifier(name, "attr", host.getPackageName());
+        if (named == 0) {
+            String alias = inverseAlias(name);
+            if (alias != null) named = host.getResources().getIdentifier(alias, "attr", host.getPackageName());
+        }
+        if (named == 0) named = ChromeHostResolver.themeAttr(host, name);
         Integer color = read(host, named);
         if (color == null) color = read(host, frameworkId);
         return color == null ? fallback : color;
+    }
+
+    private static String inverseAlias(String name) {
+        return switch (name) {
+            case "colorInverseSurface" -> "colorSurfaceInverse";
+            case "colorInverseOnSurface" -> "colorOnSurfaceInverse";
+            case "colorInversePrimary" -> "colorPrimaryInverse";
+            default -> null;
+        };
     }
 
     private static Integer read(Context host, int attr) {

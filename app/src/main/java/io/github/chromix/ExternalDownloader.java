@@ -45,24 +45,15 @@ final class ExternalDownloader {
                 && !context.getPackageName().equals(info.packageName)
                 && (info.permission == null || context.checkSelfPermission(info.permission) == PackageManager.PERMISSION_GRANTED);
     }
-    private static java.util.Set<String> browserPackages(PackageManager packages) {
-        java.util.Set<String> browsers = new java.util.HashSet<>();
-        Intent browserIntent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER);
-        for (ResolveInfo info : packages.queryIntentActivities(browserIntent, PackageManager.MATCH_ALL)) {
-            if (info.activityInfo != null) browsers.add(info.activityInfo.packageName);
-        }
-        return browsers;
-    }
     static List<App> applications(Context context) {
         PackageManager packages = context.getPackageManager();
-        java.util.Set<String> browsers = browserPackages(packages);
         LinkedHashMap<String, App> apps = new LinkedHashMap<>();
         for (String scheme : new String[]{"https", "http"}) for (String mime : DISCOVERY_TYPES) {
             for (ResolveInfo result : packages.queryIntentActivities(
                     intent(scheme + "://example.com/download.zip", mime, null), PackageManager.MATCH_DEFAULT_ONLY)) {
                 ActivityInfo info = result.activityInfo;
                 if (!available(context, info) || systemTarget(info.packageName)
-                        || browsers.contains(info.packageName) || apps.containsKey(info.packageName)) continue;
+                        || apps.containsKey(info.packageName)) continue;
                 apps.put(info.packageName, new App(info.packageName,
                         packages.getApplicationLabel(info.applicationInfo).toString()));
             }
