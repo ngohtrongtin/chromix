@@ -3,6 +3,8 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.script.ScriptStore;
 import io.github.chromix.host.HookStatus;
 import io.github.chromix.core.BackupArchive;
 import android.app.Activity;

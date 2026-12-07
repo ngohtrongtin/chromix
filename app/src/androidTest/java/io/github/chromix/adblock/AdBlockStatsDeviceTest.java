@@ -2,7 +2,7 @@ package io.github.chromix.adblock;
 
 
 
-import io.github.chromix.ScriptStore;
+import io.github.chromix.script.ScriptStore;
 import io.github.chromix.core.BackupArchive;
 import android.test.AndroidTestCase;
 import java.io.ByteArrayInputStream;

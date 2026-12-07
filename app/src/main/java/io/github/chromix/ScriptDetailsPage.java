@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.script.ScriptDetails;
+import io.github.chromix.script.ScriptStore;
+import io.github.chromix.script.UserScript;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Typeface;

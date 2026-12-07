@@ -1,0 +1,382 @@
+package io.github.chromix.script;
+
+
+
+import io.github.chromix.BuildConfig;
+import io.github.chromix.core.SafeNetworkDns;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.InterruptedIOException;
+import okhttp3.Call;
+import okhttp3.Challenge;
+import okhttp3.Credentials;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okio.BufferedSink;
+import java.net.URI;
+import java.net.SocketTimeoutException;
+import java.nio.charset.Charset;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+
+/** Java HTTP transport. Browser cookies are supplied only by an authorized request-local adapter. */
+public final class ScriptNetwork {
+    enum Redirect { FOLLOW, MANUAL, ERROR }
+    static Redirect redirect(String mode) {
+        if (mode == null || mode.isEmpty() || mode.equals("follow")) return Redirect.FOLLOW;
+        if (mode.equals("manual")) return Redirect.MANUAL;
+        if (mode.equals("error")) return Redirect.ERROR;
+        throw new IllegalArgumentException("不支持的重定向模式：" + mode);
+    }
+    static final class HttpStatusException extends IOException implements io.github.chromix.core.HttpStatusCarrier {
+        final int status;
+        HttpStatusException(int status) { super("HTTP " + status); this.status = status; }
+        @Override public int httpStatus() { return status; }
+    }
+    static final int MAX_BYTES = 512 * 1024;
+    // No shared cookie jar, global Authenticator, or automatic redirect/retry.
+    public static void releaseConnections() {
+        HTTP.dispatcher().cancelAll();
+        HTTP.connectionPool().evictAll();
+    }
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .dns(SafeNetworkDns.NO_DNS_REBINDING)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
+    // Share HTTP's Dispatcher and ConnectionPool so releaseConnections() cleans up both clients.
+    private static final OkHttpClient HTTP_PUBLIC = HTTP.newBuilder()
+            .dns(SafeNetworkDns.PUBLIC_ONLY).build();
+
+    static final class Authentication {
+        final String user, password;
+        Authentication(String user, String password) {
+            this.user = user == null ? "" : user;
+            this.password = password == null ? "" : password;
+            if (this.user.contains(":") || this.user.indexOf('\0') >= 0 || this.password.indexOf('\0') >= 0
+                    || (this.user + this.password).getBytes(StandardCharsets.UTF_8).length > 4096)
+                throw new IllegalArgumentException("无效的 HTTP 认证参数或超过 4 KiB");
+        }
+    }
+    static final class Cancellation {
+        volatile boolean cancelled;
+        volatile Call connection;
+        private volatile Runnable abortHook;
+        void onAbort(Runnable hook) {
+            abortHook = hook;
+            if (cancelled && hook != null) hook.run();
+        }
+        void abort() {
+            cancelled = true;
+            Call active = connection; if (active != null) active.cancel();
+            Runnable hook = abortHook; if (hook != null) hook.run();
+        }
+        void check() throws IOException { if (cancelled || Thread.currentThread().isInterrupted()) throw new IOException("请求已取消"); }
+    }
+    static final class Response {
+        int status;
+        long loaded, total = -1;
+        String statusText, url, headers, mime;
+        byte[] bytes;
+        String text() { return text(null, true); }
+        String text(String overrideMime, boolean complete) {
+            Charset charset = StandardCharsets.UTF_8;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("charset\\s*=\\s*[\"']?([^;\"'\\s]+)",
+                    java.util.regex.Pattern.CASE_INSENSITIVE).matcher(overrideMime == null || overrideMime.isEmpty() ? mime : overrideMime);
+            if (m.find()) try { charset = Charset.forName(m.group(1)); } catch (Exception ignored) { }
+            if (bytes == null) return "";
+            if (complete) return new String(bytes, charset);
+            // A progress snapshot may end halfway through a multibyte character.
+            CharBuffer output = CharBuffer.allocate(bytes.length);
+            charset.newDecoder().onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE)
+                    .decode(ByteBuffer.wrap(bytes), output, false);
+            output.flip(); return output.toString();
+        }
+    }
+
+    static boolean allowed(UserScript script, String page, String address) {
+        URI target = UserScript.webUri(address), origin = UserScript.webUri(page);
+        if (target == null || origin == null) return false;
+        String host = target.getHost().toLowerCase(Locale.ROOT);
+        boolean privateOrLoopback = SafeNetworkDns.isPrivateOrLoopbackHost(host);
+        if (host.equalsIgnoreCase(origin.getHost())) {
+            return !privateOrLoopback || effectivePort(target) == effectivePort(origin);
+        }
+        for (String declaration : script.values("connect")) {
+            String rule = declaration.toLowerCase(Locale.ROOT);
+            if (rule.equals("*")) {
+                if (!privateOrLoopback) return true;
+                continue;
+            }
+            if (rule.equals("self")) {
+                rule = origin.getHost().toLowerCase(Locale.ROOT);
+                if (privateOrLoopback && rule.equals(host) && effectivePort(target) != effectivePort(origin)) continue;
+            }
+            if (rule.startsWith("*.")) rule = rule.substring(2);
+            if (host.equals(rule) || (!rule.isEmpty() && host.endsWith("." + rule))) return true;
+        }
+        return false;
+    }
+
+    private static int effectivePort(URI uri) {
+        int port = uri.getPort();
+        if (port != -1) return port;
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+    }
+
+    static Response fetch(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel) throws IOException {
+        return fetch(address, method, headers, body, timeout, allowed, cancel, MAX_BYTES);
+    }
+
+    static Response fetch(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, int maxBytes) throws IOException {
+        return fetch(address, method, headers, body, timeout, allowed, cancel, maxBytes, null);
+    }
+
+    interface Observer {
+        default void headers(Response response) { }
+        default void progress(Response response, long loaded, long total) { }
+        default void upload(long loaded, long total) { }
+    }
+
+    static Response fetch(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, int maxBytes, Observer observer) throws IOException {
+        return fetch(address, method, headers, body, timeout, allowed, cancel, maxBytes, observer, null);
+    }
+
+    static Response fetch(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, int maxBytes, Observer observer,
+            Authentication authentication) throws IOException {
+        return fetch(address, method, headers, body, timeout, allowed, cancel, maxBytes, observer, authentication, null);
+    }
+
+    static Response fetch(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, int maxBytes, Observer observer,
+            Authentication authentication, CookieAccess cookies) throws IOException {
+        return fetch(address, method, headers, body, timeout, allowed, cancel, maxBytes, observer, authentication, cookies, Redirect.FOLLOW);
+    }
+
+    static Response fetchPublic(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, int maxBytes) throws IOException {
+        OkHttpClient client = ScriptTestServer.reserved(address) ? HTTP : HTTP_PUBLIC;
+        return fetchWithClient(client, address, method, headers, body, timeout, allowed, cancel, maxBytes, null, null, null, Redirect.FOLLOW);
+    }
+
+    static Response fetch(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, int maxBytes, Observer observer,
+            Authentication authentication, CookieAccess cookies, Redirect redirect) throws IOException {
+        return fetchWithClient(HTTP, address, method, headers, body, timeout, allowed, cancel, maxBytes, observer, authentication, cookies, redirect);
+    }
+
+    private static Response fetchWithClient(OkHttpClient client, String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, int maxBytes, Observer observer,
+            Authentication authentication, CookieAccess cookies, Redirect redirect) throws IOException {
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            Observer snapshot = observer == null ? null : new Observer() {
+                @Override public void headers(Response response) { observer.headers(response); }
+                @Override public void upload(long loaded, long total) { observer.upload(loaded, total); }
+                @Override public void progress(Response response, long loaded, long total) {
+                    response.bytes = output.toByteArray(); observer.progress(response, loaded, total);
+                }
+            };
+            Response result = transferWithClient(client, address, method, headers, body, timeout, allowed, cancel,
+                    output, maxBytes, null, snapshot, authentication, cookies, redirect);
+            result.bytes = output.toByteArray(); return result;
+        }
+    }
+
+    interface Progress { void update(long loaded, long total); }
+    interface CookieAccess {
+        String load(String address, long deadline) throws IOException;
+        void save(String address, List<String> headers, long deadline) throws IOException;
+    }
+
+    static Response transfer(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, OutputStream output,
+            long maxBytes, Progress progress) throws IOException {
+        return transfer(address, method, headers, body, timeout, allowed, cancel, output, maxBytes, progress, null, null, null, Redirect.FOLLOW);
+    }
+
+    static Response transfer(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, OutputStream output,
+            long maxBytes, Progress progress, Observer observer, Authentication authentication, CookieAccess cookies) throws IOException {
+        return transfer(address, method, headers, body, timeout, allowed, cancel, output, maxBytes, progress, observer, authentication, cookies, Redirect.FOLLOW);
+    }
+
+    static Response transfer(String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, OutputStream output,
+            long maxBytes, Progress progress, Observer observer, Authentication authentication, CookieAccess cookies,
+            Redirect redirect) throws IOException {
+        return transferWithClient(HTTP, address, method, headers, body, timeout, allowed, cancel, output, maxBytes, progress, observer, authentication, cookies, redirect);
+    }
+
+    private static Response transferWithClient(OkHttpClient client, String address, String method, Map<String, String> headers, byte[] body,
+            int timeout, Predicate<String> allowed, Cancellation cancel, OutputStream output,
+            long maxBytes, Progress progress, Observer observer, Authentication authentication, CookieAccess cookies,
+            Redirect redirect) throws IOException {
+        if (redirect == null) redirect = Redirect.FOLLOW;
+        String target = ScriptRemote.url(address);
+        String upperMethod = method.toUpperCase(Locale.ROOT);
+        if (!method.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+") || List.of("CONNECT", "TRACE", "TRACK").contains(upperMethod))
+            throw new IllegalArgumentException("不支持的请求方法：" + method);
+        if (List.of("DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT").contains(upperMethod)) method = upperMethod;
+        int duration = timeout == 0 ? 30000 : timeout;
+        long deadline = timeout < 0 ? Long.MAX_VALUE : System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(duration);
+        Map<String, String> requestHeaders = new LinkedHashMap<>(headers);
+        for (Map.Entry<String, String> header : requestHeaders.entrySet()) {
+            if (!header.getKey().matches("[!#$%&'*+.^_|~0-9A-Za-z-]+")
+                    || header.getValue().contains("\r") || header.getValue().contains("\n")
+                    || List.of("host", "content-length", "connection", "transfer-encoding")
+                            .contains(header.getKey().toLowerCase(Locale.ROOT)))
+                throw new IllegalArgumentException("无效或受限制的请求头");
+        }
+        int redirects = 0, attempts = 0;
+        boolean authenticated = false;
+        while (true) {
+            cancel.check();
+            if (!allowed.test(target)) throw new IOException("@connect 未允许目标主机");
+            String browserCookies = cookies == null ? "" : cookies.load(target, deadline);
+            cancel.check();
+            long remaining = remaining(deadline);
+            Request.Builder request = new Request.Builder().url(target)
+                    .header("Cookie", browserCookies).header("User-Agent", "Chrome-Userscripts/" + BuildConfig.VERSION_NAME);
+            requestHeaders.forEach(request::header);
+            RequestBody payload = null;
+            if (!method.equals("GET") && !method.equals("HEAD")) {
+                boolean required = List.of("POST", "PUT", "PATCH", "PROPPATCH", "REPORT").contains(method);
+                if (body != null || required) {
+                    byte[] bytes = body == null ? new byte[0] : body;
+                    boolean report = attempts == 0 && body != null;
+                    payload = new RequestBody() {
+                        @Override public MediaType contentType() { return null; }
+                        @Override public long contentLength() { return bytes.length; }
+                        @Override public void writeTo(BufferedSink sink) throws IOException {
+                            if (report && observer != null) observer.upload(0, bytes.length);
+                            long lastProgress = System.nanoTime();
+                            for (int offset = 0; offset < bytes.length;) {
+                                cancel.check(); remaining(deadline);
+                                int count = Math.min(8192, bytes.length - offset);
+                                sink.write(bytes, offset, count); offset += count;
+                                if (report && observer != null && offset < bytes.length
+                                        && System.nanoTime() - lastProgress >= TimeUnit.MILLISECONDS.toNanos(250)) {
+                                    observer.upload(offset, bytes.length); lastProgress = System.nanoTime();
+                                }
+                            }
+                            sink.flush();
+                            if (report && observer != null && bytes.length > 0) observer.upload(bytes.length, bytes.length);
+                        }
+                    };
+                }
+            }
+            Call call = client.newBuilder().callTimeout(remaining, TimeUnit.MILLISECONDS)
+                    .connectTimeout(remaining, TimeUnit.MILLISECONDS).readTimeout(remaining, TimeUnit.MILLISECONDS)
+                    .writeTimeout(remaining, TimeUnit.MILLISECONDS).build().newCall(request.method(method, payload).build());
+            cancel.connection = call; attempts++;
+            try {
+                cancel.check();
+                try (okhttp3.Response response = call.execute()) {
+                    int status = response.code();
+                    if (cookies != null) cookies.save(target, response.headers("Set-Cookie"), deadline);
+                    cancel.check(); remaining(deadline);
+                    // Match XHR's challenge flow for Basic only. Never cache supplied credentials.
+                    if (status == 401 && authentication != null && !authenticated
+                            && requestHeaders.keySet().stream().noneMatch(key -> key.equalsIgnoreCase("Authorization"))) {
+                        Challenge basic = response.challenges().stream()
+                                .filter(challenge -> challenge.scheme().equalsIgnoreCase("Basic")).findFirst().orElse(null);
+                        if (basic != null) {
+                            requestHeaders.put("Authorization", Credentials.basic(authentication.user, authentication.password, basic.charset()));
+                            authenticated = true; continue;
+                        }
+                    }
+                    if (List.of(301, 302, 303, 307, 308).contains(status)) {
+                        if (redirect == Redirect.ERROR) throw new IOException("已阻止重定向（HTTP " + status + "）");
+                        if (redirect == Redirect.FOLLOW) {
+                            if (redirects++ >= 5) throw new IOException("重定向次数过多");
+                            String location = response.header("Location");
+                            if (location == null) throw new IOException("重定向缺少地址");
+                            String next = ScriptRemote.url(URI.create(target).resolve(location).toString());
+                            if (URI.create(target).getScheme().equalsIgnoreCase("https")
+                                    && !URI.create(next).getScheme().equalsIgnoreCase("https")) throw new IOException("拒绝 HTTPS 降级");
+                            if (!UserScript.sameOrigin(target, next)) {
+                                requestHeaders.keySet().removeIf(key -> key.equalsIgnoreCase("Authorization")
+                                        || key.equalsIgnoreCase("Proxy-Authorization")
+                                        || key.equalsIgnoreCase("Cookie") || key.equalsIgnoreCase("Cookie2"));
+                                authentication = null; // Cannot reintroduce credentials on a later challenge, even after a round trip.
+                            }
+                            if (status == 303 || ((status == 301 || status == 302) && method.equals("POST"))) {
+                                if (!method.equals("HEAD")) method = "GET";
+                                body = null;
+                                requestHeaders.keySet().removeIf(key -> key.equalsIgnoreCase("Content-Type")
+                                        || key.equalsIgnoreCase("Content-Encoding"));
+                            }
+                            target = next; continue;
+                        }
+                    }
+                    long total = response.body() == null ? -1 : response.body().contentLength();
+                    if (method.equals("HEAD")) {
+                        total = -1;
+                        try { total = Long.parseLong(response.header("Content-Length", "-1")); }
+                        catch (NumberFormatException ignored) { }
+                    }
+                    if (!method.equals("HEAD") && total > maxBytes) throw new IOException("响应超过大小上限：" + maxBytes + " bytes");
+                    Response result = new Response(); result.total = total;
+                    result.status = status; result.statusText = response.message(); result.url = target;
+                    result.mime = response.header("Content-Type", "application/octet-stream");
+                    StringBuilder responseHeaders = new StringBuilder();
+                    for (int i = 0; i < response.headers().size(); i++) {
+                        String header = response.headers().name(i);
+                        // XHR never exposes cookie-setting response headers, including HttpOnly values.
+                        if (header.equalsIgnoreCase("Set-Cookie") || header.equalsIgnoreCase("Set-Cookie2")) continue;
+                        responseHeaders.append(response.headers().name(i)).append(": ").append(response.headers().value(i)).append("\r\n");
+                        if (responseHeaders.length() > 32 * 1024) throw new IOException("响应头过大");
+                    }
+                    result.headers = responseHeaders.toString();
+                    if (observer != null) observer.headers(result);
+                    InputStream stream = response.body() == null ? null : response.body().byteStream();
+                    byte[] buffer = new byte[8192];
+                    long loaded = 0, lastProgress = 0;
+                    while (stream != null && !method.equals("HEAD")) {
+                        cancel.check(); remaining(deadline);
+                        int size = stream.read(buffer); if (size == -1) break;
+                        if (loaded > maxBytes - size) throw new IOException("响应超过大小上限：" + maxBytes + " bytes");
+                        output.write(buffer, 0, size); loaded += size; result.loaded = loaded;
+                        long now = System.nanoTime();
+                        if (now - lastProgress >= TimeUnit.MILLISECONDS.toNanos(250)) {
+                            if (progress != null) progress.update(loaded, total);
+                            if (observer != null) observer.progress(result, loaded, total);
+                            lastProgress = now;
+                        }
+                    }
+                    if (!method.equals("HEAD") && total >= 0 && loaded != total) throw new IOException("响应传输不完整");
+                    cancel.check();
+                    if (progress != null) progress.update(loaded, total);
+                    if (observer != null && loaded > 0) observer.progress(result, loaded, total);
+                    return result;
+                }
+            } catch (InterruptedIOException failure) {
+                if (!cancel.cancelled && !(failure instanceof SocketTimeoutException)) {
+                    SocketTimeoutException timedOut = new SocketTimeoutException("请求超时"); timedOut.initCause(failure); throw timedOut;
+                }
+                throw failure;
+            } finally { call.cancel(); cancel.connection = null; }
+        }
+    }
+
+    private static long remaining(long deadline) throws SocketTimeoutException {
+        if (deadline == Long.MAX_VALUE) return 0; // OkHttp: no timeout; GM timeout omitted/0.
+        long millis = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+        if (millis <= 0) throw new SocketTimeoutException("请求超时");
+        return millis;
+    }
+}

@@ -2,7 +2,7 @@
 package io.github.chromix.adblock;
 
 
-import io.github.chromix.ScriptTestServer;
+import io.github.chromix.script.ScriptTestServer;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;

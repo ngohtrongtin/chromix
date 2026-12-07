@@ -1,7 +1,7 @@
 package io.github.chromix.adblock;
 
 
-import io.github.chromix.ScriptEarlyRuntime;
+import io.github.chromix.script.ScriptEarlyRuntime;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.Test;

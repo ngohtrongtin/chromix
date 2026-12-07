@@ -4,6 +4,8 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.script.UserScript;
 import io.github.chromix.adblock.AdBlockPickerPresentation;
 import io.github.chromix.adblock.AdBlockSession;
 import io.github.chromix.host.ChromeHost;

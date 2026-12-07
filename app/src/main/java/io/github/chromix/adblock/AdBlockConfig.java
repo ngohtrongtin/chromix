@@ -1,7 +1,7 @@
 package io.github.chromix.adblock;
 
 
-import io.github.chromix.UserScript;
+import io.github.chromix.script.UserScript;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;

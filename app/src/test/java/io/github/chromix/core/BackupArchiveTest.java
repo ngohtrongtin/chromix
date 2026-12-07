@@ -1,7 +1,7 @@
 package io.github.chromix.core;
 
 import io.github.chromix.adblock.AdBlockConfig;
-import io.github.chromix.ScriptStore;
+import io.github.chromix.script.ScriptStore;
 import org.junit.Test;
 import java.io.*;
 import java.nio.charset.StandardCharsets;

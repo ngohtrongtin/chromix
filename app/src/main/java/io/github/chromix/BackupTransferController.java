@@ -3,6 +3,11 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.script.DocumentResult;
+import io.github.chromix.script.ScriptFile;
+import io.github.chromix.script.ScriptStore;
+import io.github.chromix.script.UserScript;
 import io.github.chromix.adblock.AdBlockService;
 import io.github.chromix.host.ChromeNetworkPolicy;
 import io.github.chromix.host.HookStatus;

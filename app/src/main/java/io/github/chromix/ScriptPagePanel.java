@@ -2,6 +2,12 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.script.ScriptDomains;
+import io.github.chromix.script.ScriptEngine;
+import io.github.chromix.script.ScriptExclusions;
+import io.github.chromix.script.ScriptStore;
+import io.github.chromix.script.UserScript;
 import io.github.chromix.host.ChromeHost;
 import io.github.chromix.host.HostReflection;
 import io.github.chromix.core.ChromixPolicy;

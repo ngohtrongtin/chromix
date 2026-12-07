@@ -1,7 +1,7 @@
 package io.github.chromix.core;
 
 import android.test.AndroidTestCase;
-import io.github.chromix.ScriptStore;
+import io.github.chromix.script.ScriptStore;
 import java.io.ByteArrayInputStream;
 import java.util.EnumSet;
 import static io.github.chromix.core.ModuleLog.Source.*;

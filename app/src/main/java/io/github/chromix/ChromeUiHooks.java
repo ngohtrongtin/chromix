@@ -3,6 +3,9 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.script.ScriptDownloadPicker;
+import io.github.chromix.script.ScriptEngine;
 import io.github.chromix.adblock.AdBlockService;
 import io.github.chromix.host.ChromeHostResolver;
 import io.github.chromix.host.HookInstaller;

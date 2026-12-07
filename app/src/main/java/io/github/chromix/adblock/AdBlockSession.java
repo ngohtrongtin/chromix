@@ -4,9 +4,9 @@ package io.github.chromix.adblock;
 
 
 
-import io.github.chromix.ScriptEarlyRuntime;
-import io.github.chromix.ScriptTestServer;
-import io.github.chromix.UserScript;
+import io.github.chromix.script.ScriptEarlyRuntime;
+import io.github.chromix.script.ScriptTestServer;
+import io.github.chromix.script.UserScript;
 import io.github.chromix.host.NativeDevToolsBridge;
 import io.github.chromix.core.CdpErrors;
 import io.github.chromix.core.ModuleLog;

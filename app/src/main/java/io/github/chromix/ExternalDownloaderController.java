@@ -2,6 +2,9 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.script.ScriptInstallLink;
+import io.github.chromix.script.ScriptStore;
 import io.github.chromix.host.ChromeHost;
 import io.github.chromix.core.DownloadRequest;
 import io.github.chromix.core.ExternalDownloader;

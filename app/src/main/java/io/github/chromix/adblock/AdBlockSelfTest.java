@@ -4,8 +4,8 @@ package io.github.chromix.adblock;
 
 
 
-import io.github.chromix.ScriptSelfTest;
-import io.github.chromix.ScriptTestServer;
+import io.github.chromix.script.ScriptSelfTest;
+import io.github.chromix.script.ScriptTestServer;
 import io.github.chromix.BuildConfig;
 import io.github.chromix.host.ChromeHost;
 import io.github.chromix.host.NativeDevToolsBridge;

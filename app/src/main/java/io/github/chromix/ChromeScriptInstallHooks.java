@@ -2,6 +2,8 @@ package io.github.chromix;
 
 
 
+
+import io.github.chromix.script.ScriptInstallLink;
 import io.github.chromix.host.ChromeHost;
 import io.github.chromix.host.ChromeHostResolver;
 import io.github.chromix.host.HookInstaller;

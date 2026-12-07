@@ -2,6 +2,8 @@
 package io.github.chromix;
 
 
+
+import io.github.chromix.script.UserScript;
 import io.github.chromix.adblock.AdBlockPageLog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
