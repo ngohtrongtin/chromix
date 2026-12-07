@@ -1,5 +1,7 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.SafeNetworkDns;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;

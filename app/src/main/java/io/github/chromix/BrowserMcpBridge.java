@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.core.ReloadWorkers;
+import io.github.chromix.core.ScriptDevTools;
 import android.os.Handler;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -190,7 +193,7 @@ final class BrowserMcpBridge {
 
     static String requireWebUrl(String raw) {
         if (raw == null || raw.trim().isEmpty()) throw new IllegalArgumentException("网址不能为空");
-        return ScriptRemote.url(raw.trim());
+        return io.github.chromix.core.RemoteUrls.httpUrl(raw.trim());
     }
 
     static JSONArray tools() throws Exception {

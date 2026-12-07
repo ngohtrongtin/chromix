@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -13,8 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 
 /** Android has no downloader category: discover exported activities that accept web file links. */
-final class ExternalDownloader {
-    record App(String packageName, String name) { }
+public final class ExternalDownloader {
+    public record App(String packageName, String name) { }
     // File-download MIME types for discovery (avoid listing generic browsers/web viewers).
     private static final String[] DISCOVERY_TYPES = {
             "application/octet-stream", "application/zip", "application/vnd.android.package-archive"
@@ -22,11 +22,11 @@ final class ExternalDownloader {
     private static final String[] TYPES = {"application/octet-stream", "application/zip", null};
     private ExternalDownloader() { }
 
-    static boolean systemTarget(String target) {
+    public static boolean systemTarget(String target) {
         return target.isEmpty() || target.equals("com.android.providers.downloads.ui")
                 || target.equals("com.android.providers.downloads");
     }
-    static String effectiveTarget(Context context, String target) {
+    public static String effectiveTarget(Context context, String target) {
         if (systemTarget(target) || context.getPackageName().equals(target)) return "";
         try {
             return context.getPackageManager().getApplicationInfo(target, 0).enabled ? target : "";
@@ -45,7 +45,7 @@ final class ExternalDownloader {
                 && !context.getPackageName().equals(info.packageName)
                 && (info.permission == null || context.checkSelfPermission(info.permission) == PackageManager.PERMISSION_GRANTED);
     }
-    static List<App> applications(Context context) {
+    public static List<App> applications(Context context) {
         PackageManager packages = context.getPackageManager();
         LinkedHashMap<String, App> apps = new LinkedHashMap<>();
         for (String scheme : new String[]{"https", "http"}) for (String mime : DISCOVERY_TYPES) {
@@ -65,7 +65,7 @@ final class ExternalDownloader {
         result.add(0, new App(context.getPackageName(), "Chrome"));
         return result;
     }
-    static Intent launchIntent(Context context, String target) {
+    public static Intent launchIntent(Context context, String target) {
         if (context.getPackageName().equals(target)) return null;
         if (systemTarget(target)) {
             Intent intent = new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS);
@@ -74,7 +74,7 @@ final class ExternalDownloader {
         // Launch the app's existing task; never manufacture a download URL to reach its UI.
         return context.getPackageManager().getLaunchIntentForPackage(target);
     }
-    static Intent resolve(Context context, String target, String address) {
+    public static Intent resolve(Context context, String target, String address) {
         if (target.isEmpty() || context.getPackageName().equals(target)) return null;
         for (String mime : TYPES) {
             Intent intent = intent(address, mime, target);

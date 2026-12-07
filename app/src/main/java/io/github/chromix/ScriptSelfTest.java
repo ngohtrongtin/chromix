@@ -1,5 +1,9 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.ChromixPolicy;
+import io.github.chromix.core.ModuleLog;
+import io.github.chromix.core.ReloadWorkers;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Intent;

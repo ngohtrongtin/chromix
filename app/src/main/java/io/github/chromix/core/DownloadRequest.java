@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /** Only replayable web GET links can be handed to another application. */
-final class DownloadRequest {
+public final class DownloadRequest {
     private static final int MAX_FILENAME_BYTES = 200;
     private static final Map<String, String> MIME_EXTENSIONS = Map.ofEntries(
             Map.entry("application/zip", ".zip"),
@@ -45,7 +45,7 @@ final class DownloadRequest {
 
     private DownloadRequest() { }
 
-    static String address(String url, String method) {
+    public static String address(String url, String method) {
         if (!"GET".equalsIgnoreCase(method) || url == null || url.length() > 16384) return null;
         try {
             URI uri = new URI(url);
@@ -56,7 +56,7 @@ final class DownloadRequest {
         } catch (Exception invalid) { return null; }
     }
 
-    static String packageName(String value) {
+    public static String packageName(String value) {
         if (value == null || value.length() > 255 || !value.isEmpty()
                 && !value.matches("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+")) {
             throw new IllegalArgumentException("下载器应用包名无效");
@@ -64,31 +64,31 @@ final class DownloadRequest {
         return value;
     }
 
-    static String normalizeMimeType(String contentType) {
+    public static String normalizeMimeType(String contentType) {
         if (contentType == null) return "";
         int semi = contentType.indexOf(';');
         String base = (semi < 0 ? contentType : contentType.substring(0, semi)).trim().toLowerCase(Locale.ROOT);
         return base.matches("[\\w.+-]+/[\\w.+-]+") ? base : "";
     }
 
-    static String extensionForMimeType(String contentType) {
+    public static String extensionForMimeType(String contentType) {
         String mime = normalizeMimeType(contentType);
         return mime.isEmpty() ? "" : MIME_EXTENSIONS.getOrDefault(mime, "");
     }
 
-    static boolean hasExtension(String filename) {
+    public static boolean hasExtension(String filename) {
         if (filename == null) return false;
         int dot = filename.lastIndexOf('.');
         return dot > 0 && filename.substring(dot).matches("\\.[A-Za-z0-9]{1,10}");
     }
 
-    static String appendExtension(String filename, String extension) {
+    public static String appendExtension(String filename, String extension) {
         if (extension == null || !extension.matches("\\.[A-Za-z0-9]{1,10}")) return filename;
         return truncateUtf8(filename, extension);
     }
 
     /** Extracts the raw filename from an HTTP Content-Disposition header (RFC 6266 / RFC 5987). */
-    static String parseContentDispositionFilename(String header) {
+    public static String parseContentDispositionFilename(String header) {
         if (header == null || header.isEmpty()) return null;
         String extValue = null;
         String plainValue = null;
@@ -135,7 +135,7 @@ final class DownloadRequest {
     }
 
     /** Resolves a clean, safe UTF-8 filename using Content-Disposition, redirect URL, initial URL, and MIME. */
-    static String resolveFilename(String initialUrl, String finalUrl, String contentDisposition, String contentType) {
+    public static String resolveFilename(String initialUrl, String finalUrl, String contentDisposition, String contentType) {
         String name = sanitizeFilename(parseContentDispositionFilename(contentDisposition));
         if (name.isEmpty() && finalUrl != null && !finalUrl.equals(initialUrl)) {
             name = sanitizeFilename(urlPathBasename(finalUrl));
@@ -154,7 +154,7 @@ final class DownloadRequest {
         return truncateUtf8(stem, extension);
     }
 
-    static String sanitizeFilename(String raw) {
+    public static String sanitizeFilename(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         StringBuilder clean = new StringBuilder();
         raw.codePoints().forEach(point -> {

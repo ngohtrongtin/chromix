@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;

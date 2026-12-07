@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import org.junit.Test;
 import java.io.*;

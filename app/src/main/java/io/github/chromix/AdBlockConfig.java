@@ -100,7 +100,7 @@ public final class AdBlockConfig {
 
     public static AdBlockConfig parse(JSONObject object) throws JSONException { return new AdBlockConfig(object, false); }
 
-    static AdBlockConfig parseForBackup(JSONObject object) throws JSONException { return new AdBlockConfig(object, true); }
+    public static AdBlockConfig parseForBackup(JSONObject object) throws JSONException { return new AdBlockConfig(object, true); }
 
     public static AdBlockConfig defaults() throws JSONException {
         return parse(new JSONObject().put("version", 1).put("enabled", false)
@@ -112,7 +112,7 @@ public final class AdBlockConfig {
     public JSONObject toJson() throws JSONException { return new JSONObject(json); }
 
     /** Merge incoming backup config into existing config without elevating trust or dropping existing items. */
-    static AdBlockConfig merge(AdBlockConfig base, AdBlockConfig incoming) throws JSONException {
+    public static AdBlockConfig merge(AdBlockConfig base, AdBlockConfig incoming) throws JSONException {
         JSONObject cur = base.toJson(), add = incoming.toJson();
         JSONArray mergedSubs = new JSONArray();
         Set<String> seenUrls = new HashSet<>();

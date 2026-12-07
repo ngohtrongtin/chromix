@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package io.github.chromix;
+package io.github.chromix.core;
 
 import android.content.ContentValues;
 import android.content.Context;
@@ -16,16 +16,16 @@ import java.util.Map;
  * Single browser-process WAL SQLite store for ModuleLog (schema v2).
  * Rebuilds cleanly on schema version changes without legacy migration code.
  */
-final class ModuleLogStore extends SQLiteOpenHelper implements ModuleLog.Store {
+public final class ModuleLogStore extends SQLiteOpenHelper implements ModuleLog.Store {
     private static final int SCHEMA_VERSION = 2;
     private static final int MAX_STORED_ROWS = ModuleLog.LIMIT_EVENTS + ModuleLog.LIMIT_REQUESTS + ModuleLog.LIMIT_OUTPUTS + 200;
     private Map<Long, ModuleLog.Saved> written = new HashMap<>();
 
-    ModuleLogStore(Context context) {
+    public ModuleLogStore(Context context) {
         this(context, new File(context.getNoBackupFilesDir(), "chrome_module_log.db").getAbsolutePath());
     }
 
-    ModuleLogStore(Context context, String name) {
+    public ModuleLogStore(Context context, String name) {
         super(context.getApplicationContext() == null ? context : context.getApplicationContext(), name, null, SCHEMA_VERSION);
     }
 

@@ -605,7 +605,7 @@ final class AdBlockSubscriptionPage {
                 if (rawUrl.isEmpty()) {
                     throw new IllegalArgumentException("请输入订阅链接");
                 }
-                String cleanUrl = ScriptRemote.url(rawUrl);
+                String cleanUrl = io.github.chromix.core.RemoteUrls.httpUrl(rawUrl);
                 if (!editing && AdBlockPresets.isPreset(cleanUrl)) {
                     throw new IllegalArgumentException("该链接已是内置预置订阅，请在上方预置分组中直接启用");
                 }

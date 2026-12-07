@@ -1,5 +1,7 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.BackupArchive;
 import android.test.AndroidTestCase;
 import java.io.ByteArrayInputStream;
 import java.util.EnumSet;

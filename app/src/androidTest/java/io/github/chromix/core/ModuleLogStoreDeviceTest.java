@@ -1,9 +1,10 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import android.test.AndroidTestCase;
+import io.github.chromix.ScriptStore;
 import java.io.ByteArrayInputStream;
 import java.util.EnumSet;
-import static io.github.chromix.ModuleLog.Source.*;
+import static io.github.chromix.core.ModuleLog.Source.*;
 
 /** Isolated instrumentation database; never accesses Chrome's own logs. */
 public final class ModuleLogStoreDeviceTest extends AndroidTestCase {

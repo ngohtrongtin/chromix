@@ -1,5 +1,7 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.ModuleLog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import org.json.JSONObject;

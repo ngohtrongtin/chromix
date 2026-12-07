@@ -1,5 +1,7 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.SafeNetworkDns;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,9 +38,10 @@ final class ScriptNetwork {
         if (mode.equals("error")) return Redirect.ERROR;
         throw new IllegalArgumentException("不支持的重定向模式：" + mode);
     }
-    static final class HttpStatusException extends IOException {
+    static final class HttpStatusException extends IOException implements io.github.chromix.core.HttpStatusCarrier {
         final int status;
         HttpStatusException(int status) { super("HTTP " + status); this.status = status; }
+        @Override public int httpStatus() { return status; }
     }
     static final int MAX_BYTES = 512 * 1024;
     // No shared cookie jar, global Authenticator, or automatic redirect/retry.

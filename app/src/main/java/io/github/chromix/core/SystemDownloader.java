@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import android.app.DownloadManager;
 import android.content.Context;
@@ -11,38 +11,38 @@ import java.net.URI;
 import java.net.URL;
 
 /** Public Android download API; resolves server headers before enqueue so filenames match the response. */
-final class SystemDownloader {
-    static final int CONNECT_TIMEOUT_MS = 3500;
-    static final int READ_TIMEOUT_MS = 3500;
-    static final int MAX_REDIRECTS = 5;
+public final class SystemDownloader {
+    public static final int CONNECT_TIMEOUT_MS = 3500;
+    public static final int READ_TIMEOUT_MS = 3500;
+    public static final int MAX_REDIRECTS = 5;
     private static final String PROBE_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
 
-    record Metadata(String finalUrl, String contentDisposition, String contentType) {
-        static Metadata empty(String address) { return new Metadata(address, null, null); }
+    public record Metadata(String finalUrl, String contentDisposition, String contentType) {
+        public static Metadata empty(String address) { return new Metadata(address, null, null); }
     }
 
-    record Task(long id, String filename) { }
+    public record Task(long id, String filename) { }
 
     private record ProbeAttempt(int status, String finalUrl, String contentDisposition, String contentType) { }
 
     private SystemDownloader() { }
 
-    static boolean available(Context context) {
+    public static boolean available(Context context) {
         return context != null && context.getSystemService(DownloadManager.class) != null;
     }
 
     /** Skip extra HEAD/GET probes when the URL path already yields a filename with an extension. */
-    static boolean needsMetadataProbe(String address) {
+    public static boolean needsMetadataProbe(String address) {
         String resolved = DownloadRequest.resolveFilename(address, address, null, null);
         return !DownloadRequest.hasExtension(resolved);
     }
 
-    static Metadata probeMetadata(String address) {
+    public static Metadata probeMetadata(String address) {
         return probeMetadata(address, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
     }
 
-    static Metadata probeMetadata(String address, int connectTimeoutMs, int readTimeoutMs) {
+    public static Metadata probeMetadata(String address, int connectTimeoutMs, int readTimeoutMs) {
         String safe = DownloadRequest.address(address, "GET");
         if (safe == null) return Metadata.empty(address);
         try {
@@ -116,7 +116,7 @@ final class SystemDownloader {
         }
     }
 
-    static Task enqueue(Context context, String address, Metadata metadata) {
+    public static Task enqueue(Context context, String address, Metadata metadata) {
         String safe = DownloadRequest.address(address, "GET");
         if (safe == null) throw new IllegalArgumentException("Invalid download URL");
         DownloadManager manager = context.getSystemService(DownloadManager.class);

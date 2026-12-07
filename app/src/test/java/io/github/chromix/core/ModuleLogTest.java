@@ -1,8 +1,9 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
+import io.github.chromix.AdBlockLogDetails;
 import org.junit.Test;
 import static org.junit.Assert.*;
-import static io.github.chromix.ModuleLog.Source.*;
+import static io.github.chromix.core.ModuleLog.Source.*;
 
 public class ModuleLogTest {
     private final ModuleLog log = new ModuleLog();
@@ -136,7 +137,7 @@ public class ModuleLogTest {
         log.failure(MODULE, "download", "外部下载器失败", "接收入口　example/Activity", new IllegalStateException("private", cause));
         String detail = log.recent(MODULE).get(0).details();
         assertTrue(detail.contains("IllegalStateException → UnknownHostException（域名解析失败）"));
-        assertTrue(detail.contains("位置　ModuleLogTest."));
+        assertTrue(detail.contains("位置　core.ModuleLogTest."));
         assertFalse(detail.contains("secret")); assertFalse(detail.contains("private"));
         log.event(MODULE, "外部下载器", "已交付链接", "Android 接受启动，不表示下载成功");
         assertEquals("已交付链接", log.recent(MODULE).get(0).status());

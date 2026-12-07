@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -16,13 +16,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /** RFC 6455 client for Chrome's authenticated local socket. No TCP listener. */
-final class DevToolsWire {
-    static final int MAX_MESSAGE = 8 * 1024 * 1024;
+public final class DevToolsWire {
+    public static final int MAX_MESSAGE = 8 * 1024 * 1024;
     private final InputStream input;
     private final OutputStream output;
     private final SecureRandom random = new SecureRandom();
 
-    DevToolsWire(InputStream input, OutputStream output) {
+    public DevToolsWire(InputStream input, OutputStream output) {
         this.input = input; this.output = output;
     }
 
@@ -52,8 +52,8 @@ final class DevToolsWire {
         return result;
     }
 
-    String version() throws IOException { return discover("/json/version", 64 * 1024); }
-    String targets() throws IOException { return discover("/json/list", 2 * 1024 * 1024); }
+    public String version() throws IOException { return discover("/json/version", 64 * 1024); }
+    public String targets() throws IOException { return discover("/json/list", 2 * 1024 * 1024); }
 
     private String discover(String path, int limit) throws IOException {
         Map<String, String> headers = headers("GET " + path + " HTTP/1.1\r\nHost: localhost\r\n"
@@ -67,7 +67,7 @@ final class DevToolsWire {
         return utf8(read(length));
     }
 
-    void upgrade(String path) throws IOException {
+    public void upgrade(String path) throws IOException {
         if (!path.matches("/devtools/(page/[0-9]+|browser(?:/[A-Za-z0-9-]+)?)")) {
             throw new IOException("CDP 调试目标无效");
         }
@@ -91,13 +91,13 @@ final class DevToolsWire {
         }
     }
 
-    void send(String text) throws IOException {
+    public void send(String text) throws IOException {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_MESSAGE) throw new IOException("调试消息过大");
         frame(1, bytes);
     }
 
-    void sendLarge(String text) throws IOException {
+    public void sendLarge(String text) throws IOException {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         if (bytes.length > 256 * 1024 * 1024) throw new IOException("脚本预注册消息超过传输上限");
         frame(1, bytes);
@@ -124,7 +124,7 @@ final class DevToolsWire {
         output.flush();
     }
 
-    String receive() throws IOException {
+    public String receive() throws IOException {
         ByteArrayOutputStream message = new ByteArrayOutputStream();
         boolean started = false;
         while (true) {

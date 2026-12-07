@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.core.ChromixPolicy;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;

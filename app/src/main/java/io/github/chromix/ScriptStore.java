@@ -1,5 +1,8 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.BackupArchive;
+import io.github.chromix.core.DownloadRequest;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -22,7 +25,7 @@ import java.util.UUID;
 /** Stored only in Chrome's private data. Backups are explicit and imports are transactional. */
 public final class ScriptStore extends SQLiteOpenHelper {
     public static final int MAX_SCRIPTS = 100;
-    public static final int MAX_BACKUP_BYTES = 64 * 1024 * 1024;
+    public static final int MAX_BACKUP_BYTES = BackupArchive.MAX_BACKUP_BYTES;
     private volatile long valuesRevision;
     private final java.util.concurrent.atomic.AtomicLong scriptRevision = new java.util.concurrent.atomic.AtomicLong();
     private final java.util.concurrent.atomic.AtomicLong adBlockRevision = new java.util.concurrent.atomic.AtomicLong();
@@ -104,7 +107,7 @@ public final class ScriptStore extends SQLiteOpenHelper {
     public ScriptStore(Context context) { this(context, "chrome_userscripts.db"); }
 
     /** A null name creates a private in-memory database for the built-in diagnostic run. */
-    ScriptStore(Context context, String name) {
+    public ScriptStore(Context context, String name) {
         super(context.getApplicationContext() == null ? context : context.getApplicationContext(),
                 name, null, 6);
     }
@@ -729,7 +732,7 @@ public final class ScriptStore extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
 
-    synchronized byte[] backup(Set<BackupArchive.Part> selected) throws JSONException, IOException {
+    public synchronized byte[] backup(Set<BackupArchive.Part> selected) throws JSONException, IOException {
         java.util.Map<BackupArchive.Part, String> sections = collectBackupSections(selected);
         return BackupArchive.write(sections, buildManifest());
     }
@@ -863,7 +866,7 @@ public final class ScriptStore extends SQLiteOpenHelper {
                 throw new IllegalArgumentException("备份中没有勾选的内容，请调整勾选项后重试");
             }
         }
-        EnumSet<BackupArchive.Part> availableParts() { return EnumSet.copyOf(available); }
+        public EnumSet<BackupArchive.Part> availableParts() { return EnumSet.copyOf(available); }
         String partDetail(BackupArchive.Part part) {
             return switch (part) {
                 case USERSCRIPTS -> scriptCount + " 个脚本，含脚本数据与站点规则";
@@ -1028,11 +1031,11 @@ public final class ScriptStore extends SQLiteOpenHelper {
         return new BackupPreview(parseBackup(json, all), all);
     }
 
-    static BackupPreview inspectBackup(InputStream input) throws JSONException, IOException {
+    public static BackupPreview inspectBackup(InputStream input) throws JSONException, IOException {
         return previewBackup(input, EnumSet.allOf(BackupArchive.Part.class));
     }
 
-    static BackupPreview previewBackup(InputStream input, Set<BackupArchive.Part> selected) throws JSONException, IOException {
+    public static BackupPreview previewBackup(InputStream input, Set<BackupArchive.Part> selected) throws JSONException, IOException {
         requireSelection(selected);
         BackupArchive.Contents contents = BackupArchive.read(input);
         if (contents.legacy() != null) return new BackupPreview(parseBackup(contents.legacy(), selected), selected);
@@ -1065,7 +1068,7 @@ public final class ScriptStore extends SQLiteOpenHelper {
 
     public synchronized int restore(String json) throws JSONException { return restore(previewBackup(json)); }
 
-    synchronized int restore(BackupPreview preview) throws JSONException {
+    public synchronized int restore(BackupPreview preview) throws JSONException {
         return restore(preview, preview.availableParts(), RestoreMode.REPLACE);
     }
 

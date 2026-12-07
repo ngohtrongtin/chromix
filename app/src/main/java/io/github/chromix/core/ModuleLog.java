@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package io.github.chromix;
+package io.github.chromix.core;
 
 import java.net.URI;
 import java.text.SimpleDateFormat;
@@ -13,31 +13,31 @@ import java.util.function.Consumer;
  * Structured, partitioned module log with severity levels, native bridge events,
  * sliding-window error aggregation, paginated queries, and .log diagnostic export.
  */
-final class ModuleLog implements AutoCloseable {
-    static final int LIMIT_EVENTS = 500;
-    static final int LIMIT_REQUESTS = 2000;
-    static final int LIMIT_OUTPUTS = 300;
-    static final int LIMIT_OUTPUT_CHARS = 256 * 1024;
-    static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
+public final class ModuleLog implements AutoCloseable {
+    public static final int LIMIT_EVENTS = 500;
+    public static final int LIMIT_REQUESTS = 2000;
+    public static final int LIMIT_OUTPUTS = 300;
+    public static final int LIMIT_OUTPUT_CHARS = 256 * 1024;
+    public static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
 
-    enum Source {
+    public enum Source {
         MODULE("模块"), NATIVE("原生桥"), SCRIPT("用户脚本"), ADBLOCK("广告拦截"), MCP("MCP 桥接");
-        final String label;
+        public final String label;
         Source(String label) { this.label = label; }
     }
 
-    enum Level {
+    public enum Level {
         ERROR("错误"), WARN("警告"), INFO("信息"), DEBUG("调试");
-        final String label;
+        public final String label;
         Level(String label) { this.label = label; }
     }
 
-    enum Kind { EVENT, ERROR, REQUEST, OUTPUT }
+    public enum Kind { EVENT, ERROR, REQUEST, OUTPUT }
 
-    record Entry(long id, long order, long time, Level level, Kind kind, Source source,
-                 String title, String status, String context, String targetUrl, String rule,
-                 String details, long count) {
-        Entry {
+    public record Entry(long id, long order, long time, Level level, Kind kind, Source source,
+                        String title, String status, String context, String targetUrl, String rule,
+                        String details, long count) {
+        public Entry {
             level = level == null ? Level.INFO : level;
             kind = kind == null ? Kind.EVENT : kind;
             source = source == null ? Source.MODULE : source;
@@ -50,11 +50,11 @@ final class ModuleLog implements AutoCloseable {
         }
     }
 
-    record Counts(int total, int errors, int warnings, int outputs, int requests) {}
-    record Saved(Kind kind, String subject, Entry entry) {}
-    record History(boolean recording, List<Saved> rows) {}
+    public record Counts(int total, int errors, int warnings, int outputs, int requests) {}
+    public record Saved(Kind kind, String subject, Entry entry) {}
+    public record History(boolean recording, List<Saved> rows) {}
 
-    interface Store extends AutoCloseable {
+    public interface Store extends AutoCloseable {
         History read();
         void write(History history);
         @Override void close();
@@ -78,7 +78,7 @@ final class ModuleLog implements AutoCloseable {
     private Consumer<RuntimeException> persistenceFailure;
     private String storageProblem = "";
 
-    synchronized void attach(Store target, Consumer<RuntimeException> onFailure) {
+    public synchronized void attach(Store target, Consumer<RuntimeException> onFailure) {
         if (store != null || closing) throw new IllegalStateException("Log store already attached or closed");
         store = target; persistenceFailure = onFailure;
         // Deliberately outside ReloadWorkers: drain producers first, then close this last writer.
@@ -88,7 +88,7 @@ final class ModuleLog implements AutoCloseable {
         schedule(0);
     }
 
-    synchronized String storageProblem() { return storageProblem; }
+    public synchronized String storageProblem() { return storageProblem; }
 
     private void schedule(long delay) {
         if (writer == null || closing || queued) return;
@@ -127,7 +127,7 @@ final class ModuleLog implements AutoCloseable {
         if (!storageProblem.equals(value)) { storageProblem = value; changed(); }
     }
 
-    synchronized History history() {
+    public synchronized History history() {
         List<Saved> rows = new ArrayList<>(events.size() + requests.size() + scriptOutputs.size());
         events.forEach((key, entry) -> rows.add(new Saved(entry.kind, key.subject, entry)));
         requests.values().forEach(entry -> rows.add(new Saved(Kind.REQUEST, "", entry)));
@@ -136,7 +136,7 @@ final class ModuleLog implements AutoCloseable {
         return new History(recording, List.copyOf(rows));
     }
 
-    synchronized void restore(History previous) {
+    public synchronized void restore(History previous) {
         if (!recordingEdited) recording = previous.recording;
         if (!clearedBeforeLoad) {
             long cutoff = System.currentTimeMillis() - MAX_AGE_MS;
@@ -201,59 +201,59 @@ final class ModuleLog implements AutoCloseable {
         } finally { if (interrupted) Thread.currentThread().interrupt(); }
     }
 
-    synchronized void observe(Runnable listener) { listeners.add(listener); }
-    synchronized void removeObserver(Runnable listener) { listeners.remove(listener); }
-    synchronized boolean recording() { return recording; }
-    synchronized void recording(boolean value) {
+    public synchronized void observe(Runnable listener) { listeners.add(listener); }
+    public synchronized void removeObserver(Runnable listener) { listeners.remove(listener); }
+    public synchronized boolean recording() { return recording; }
+    public synchronized void recording(boolean value) {
         recordingEdited = true;
         if (recording != value) { recording = value; changed(); }
     }
 
-    synchronized void event(Source source, String title, String details) {
+    public synchronized void event(Source source, String title, String details) {
         event(source, title, "", details);
     }
 
-    synchronized void event(Source source, String title, String status, String details) {
+    public synchronized void event(Source source, String title, String status, String details) {
         addEvent(new EventKey(revision + 1, source, "", clip(title, 512), ""),
                 Level.INFO, Kind.EVENT, 1, status, "", "", details);
     }
 
-    synchronized void warn(Source source, String title, String status, String details) {
+    public synchronized void warn(Source source, String title, String status, String details) {
         addEvent(new EventKey(revision + 1, source, "", clip(title, 512), ""),
                 Level.WARN, Kind.EVENT, 1, status, "", "", details);
     }
 
-    synchronized void foldedWarn(Source source, String subject, String title, String status, String details) {
+    public synchronized void foldedWarn(Source source, String subject, String title, String status, String details) {
         String keySubject = subject == null || subject.isEmpty() ? title : subject;
         addEvent(new EventKey(-1, source, clip(keySubject, 1024), clip(title, 512), fingerprint(details)),
                 Level.WARN, Kind.EVENT, 1, status, "", "", details);
     }
 
-    synchronized void foldedInfo(Source source, String subject, String title, String status, String details) {
+    public synchronized void foldedInfo(Source source, String subject, String title, String status, String details) {
         String keySubject = subject == null || subject.isEmpty() ? title : subject;
         addEvent(new EventKey(-1, source, clip(keySubject, 1024), clip(title, 512), fingerprint(details)),
                 Level.INFO, Kind.EVENT, 1, status, "", "", details);
     }
 
-    synchronized void nativeEvent(Level level, String title, String status, String details) {
+    public synchronized void nativeEvent(Level level, String title, String status, String details) {
         Kind kind = level == Level.ERROR ? Kind.ERROR : Kind.EVENT;
         long occ = level == Level.ERROR ? 0 : -1;
         addEvent(new EventKey(occ, Source.NATIVE, "native", clip(title, 512), fingerprint(details)),
                 level, kind, 1, status, "", "", details);
     }
 
-    synchronized void diagnostic(Source source, String title, String status, String details) {
+    public synchronized void diagnostic(Source source, String title, String status, String details) {
         if (!recording) return;
         addEvent(new EventKey(revision + 1, source, "", clip(title, 512), ""),
                 Level.DEBUG, Kind.EVENT, 1, status, "", "", details);
     }
 
-    synchronized void error(Source source, String subject, String title, String category, long count) {
+    public synchronized void error(Source source, String subject, String title, String category, long count) {
         addEvent(new EventKey(0, source, clip(subject, 1024), clip(title, 512), fingerprint(category)),
                 Level.ERROR, Kind.ERROR, count, "异常", "", "", category);
     }
 
-    synchronized void networkResult(String title, int status, String details) {
+    public synchronized void networkResult(String title, int status, String details) {
         if (status >= 400) {
             addEvent(new EventKey(revision + 1, Source.SCRIPT, "", clip(title, 512), ""),
                     status >= 500 ? Level.ERROR : Level.WARN, Kind.EVENT, 1, "HTTP " + status, "", "", details);
@@ -267,13 +267,13 @@ final class ModuleLog implements AutoCloseable {
         changed();
     }
 
-    synchronized void scriptOutput(String name, String address, String text) {
+    public synchronized void scriptOutput(String name, String address, String text) {
         String suffix = "… [truncated]";
         if (text.length() > 8192) text = text.substring(0, 8192 - suffix.length()) + suffix;
         addScriptOutput(name, address, text, "输出", Level.INFO);
     }
 
-    synchronized void scriptOutputDropped(String name, String address, long count) {
+    public synchronized void scriptOutputDropped(String name, String address, long count) {
         if (count > 0) addScriptOutput(name, address, "日志过多，已省略 " + count + " 条输出。", "省略", Level.WARN);
     }
 
@@ -297,7 +297,7 @@ final class ModuleLog implements AutoCloseable {
         }
     }
 
-    void failure(Source source, String subject, String stage, String safeLabel, Throwable failure) {
+    public void failure(Source source, String subject, String stage, String safeLabel, Throwable failure) {
         while ((failure instanceof java.util.concurrent.ExecutionException
                 || failure instanceof java.util.concurrent.CompletionException) && failure.getCause() != null)
             failure = failure.getCause();
@@ -305,7 +305,7 @@ final class ModuleLog implements AutoCloseable {
         error(source, subject, stage, safeLabel.isEmpty() ? detail : safeLabel + "\n" + detail, 1);
     }
 
-    void warnFailure(Source source, String subject, String stage, String safeLabel, Throwable failure) {
+    public void warnFailure(Source source, String subject, String stage, String safeLabel, Throwable failure) {
         while ((failure instanceof java.util.concurrent.ExecutionException
                 || failure instanceof java.util.concurrent.CompletionException) && failure.getCause() != null)
             failure = failure.getCause();
@@ -314,14 +314,14 @@ final class ModuleLog implements AutoCloseable {
     }
 
     // Never copy arbitrary exception messages: network errors can contain signed URLs or cookies.
-    static String failureDetails(Throwable failure) {
+    public static String failureDetails(Throwable failure) {
         StringBuilder detail = new StringBuilder();
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         String location = "";
         for (int depth = 0; failure != null && depth < 4 && seen.add(failure); depth++, failure = failure.getCause()) {
             if (depth > 0) detail.append(" → ");
             detail.append(failure.getClass().getSimpleName());
-            String reason = failure instanceof ScriptNetwork.HttpStatusException http ? "HTTP " + http.status
+            String reason = failure instanceof HttpStatusCarrier http ? "HTTP " + http.httpStatus()
                     : failure instanceof java.net.UnknownHostException ? "域名解析失败"
                     : failure instanceof java.net.SocketTimeoutException ? "连接或传输超时"
                     : failure instanceof java.net.ConnectException ? "无法连接服务器"
@@ -341,12 +341,12 @@ final class ModuleLog implements AutoCloseable {
         return detail.toString();
     }
 
-    void remoteFailure(Source source, String stage, String address, Throwable failure) {
+    public void remoteFailure(Source source, String stage, String address, Throwable failure) {
         String label = safeUrl(address);
         failure(source, label, stage, label, failure);
     }
 
-    static String scriptName(String name) {
+    public static String scriptName(String name) {
         String label = name.length() > 120 ? name.substring(0, 120) + "…" : name;
         return label.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]", " ");
     }
@@ -375,7 +375,7 @@ final class ModuleLog implements AutoCloseable {
         changed();
     }
 
-    synchronized long begin(int tab, String address, String origin, String page, String type) {
+    public synchronized long begin(int tab, String address, String origin, String page, String type) {
         if (!recording) return 0;
         URI uri = webAddress(address);
         String url = safeUrl(address, uri);
@@ -392,11 +392,11 @@ final class ModuleLog implements AutoCloseable {
         return id;
     }
 
-    synchronized void complete(long id, String status, String safeDetails) {
+    public synchronized void complete(long id, String status, String safeDetails) {
         complete(id, status, "", safeDetails, Level.INFO);
     }
 
-    synchronized void complete(long id, String status, String rule, String safeDetails, Level level) {
+    public synchronized void complete(long id, String status, String rule, String safeDetails, Level level) {
         Entry previous = requests.get(id);
         if (previous == null || !previous.status.equals("处理中")) return;
         requests.remove(id);
@@ -418,26 +418,26 @@ final class ModuleLog implements AutoCloseable {
         for (Runnable listener : listeners) listener.run();
     }
 
-    synchronized void clear() {
+    public synchronized void clear() {
         clearedBeforeLoad = true;
         events.clear(); requests.clear(); scriptOutputs.clear(); scriptOutputChars = 0; changed();
     }
 
-    synchronized void clearRequests() {
+    public synchronized void clearRequests() {
         if (requests.isEmpty()) return;
         requests.clear();
         changed();
     }
 
-    synchronized long revision() { return revision; }
-    synchronized boolean isEmpty() { return events.isEmpty() && requests.isEmpty() && scriptOutputs.isEmpty(); }
-    synchronized boolean hasRequests() { return !requests.isEmpty(); }
+    public synchronized long revision() { return revision; }
+    public synchronized boolean isEmpty() { return events.isEmpty() && requests.isEmpty() && scriptOutputs.isEmpty(); }
+    public synchronized boolean hasRequests() { return !requests.isEmpty(); }
 
-    synchronized Counts counts() {
+    public synchronized Counts counts() {
         return counts(null);
     }
 
-    synchronized Counts counts(Source filter) {
+    public synchronized Counts counts(Source filter) {
         int total = 0, errors = 0, warnings = 0, outputs = 0, reqs = 0;
         for (Entry e : events.values()) {
             if (filter != null && e.source != filter) continue;
@@ -460,11 +460,11 @@ final class ModuleLog implements AutoCloseable {
         return new Counts(total, errors, warnings, outputs, reqs);
     }
 
-    synchronized List<Entry> recent(Source filter) {
+    public synchronized List<Entry> recent(Source filter) {
         return query(filter, null, null, "", 0, Integer.MAX_VALUE);
     }
 
-    synchronized List<Entry> query(Source source, Level level, Kind kind, String keyword, int offset, int limit) {
+    public synchronized List<Entry> query(Source source, Level level, Kind kind, String keyword, int offset, int limit) {
         String q = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
         List<Entry> rows = new ArrayList<>();
         if (kind == null || kind == Kind.EVENT || kind == Kind.ERROR) {
@@ -501,7 +501,7 @@ final class ModuleLog implements AutoCloseable {
                 || entry.details.toLowerCase(Locale.ROOT).contains(q);
     }
 
-    synchronized String exportLog(String environmentHeader) {
+    public synchronized String exportLog(String environmentHeader) {
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT);
         Counts c = counts();
         StringBuilder out = new StringBuilder();
@@ -542,7 +542,7 @@ final class ModuleLog implements AutoCloseable {
         return out.toString();
     }
 
-    static String safeUrl(String address) {
+    public static String safeUrl(String address) {
         return safeUrl(address, webAddress(address));
     }
 

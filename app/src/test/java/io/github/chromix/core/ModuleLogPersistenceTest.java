@@ -1,11 +1,11 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import org.junit.Test;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import static io.github.chromix.ModuleLog.Source.*;
+import static io.github.chromix.core.ModuleLog.Source.*;
 import static org.junit.Assert.*;
 
 public class ModuleLogPersistenceTest {

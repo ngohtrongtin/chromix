@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 public final class ChromixPolicy {
     public static final String PACKAGE = "com.android.chrome";

@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;

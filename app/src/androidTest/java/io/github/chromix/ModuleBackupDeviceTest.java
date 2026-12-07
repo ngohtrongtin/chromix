@@ -1,5 +1,7 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.BackupArchive;
 import android.database.sqlite.SQLiteDatabase;
 import android.test.AndroidTestCase;
 import org.json.JSONArray;
@@ -8,7 +10,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.Map;
-import static io.github.chromix.BackupArchive.Part.*;
+import static io.github.chromix.core.BackupArchive.Part.*;
 
 /** Whole-module restores run against the test application's SQLite database. */
 public final class ModuleBackupDeviceTest extends AndroidTestCase {

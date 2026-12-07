@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import android.net.Credentials;
 import android.net.LocalSocket;
@@ -15,15 +15,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /** One persistent, process-authenticated CDP page connection. Never opens a TCP port. */
-final class ScriptDevTools implements AutoCloseable {
+public final class ScriptDevTools implements AutoCloseable {
     private LocalSocket socket;
     private DevToolsWire wire;
     private volatile boolean closed;
-    boolean isClosed() { return closed; }
+    public boolean isClosed() { return closed; }
     private static final ScheduledExecutorService deadlines = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "Userscript-CDP-timeout"); thread.setDaemon(true); return thread;
     });
-    static void stopDeadlines() {
+    public static void stopDeadlines() {
         deadlines.shutdownNow();
         boolean interrupted = false;
         while (!deadlines.isTerminated()) {
@@ -43,7 +43,7 @@ final class ScriptDevTools implements AutoCloseable {
     private final Consumer<String> disconnected;
     private volatile String closeReason;
 
-    ScriptDevTools(int tabId, Consumer<JSONObject> events, Consumer<String> disconnected) throws Exception {
+    public ScriptDevTools(int tabId, Consumer<JSONObject> events, Consumer<String> disconnected) throws Exception {
         this.events = events; this.disconnected = disconnected;
         try {
             wire = connect();
@@ -76,7 +76,7 @@ final class ScriptDevTools implements AutoCloseable {
         throw new CdpErrors.ServiceUnavailableException("Chrome 本地脚本预注册服务不可用", lastFailure);
     }
 
-    static boolean reloadTab(int tabId) {
+    public static boolean reloadTab(int tabId) {
         if (tabId < 0) return false;
         try (ScriptDevTools client = new ScriptDevTools(tabId, ignored -> {}, ignored -> {})) {
             client.command("Page.reload", new JSONObject());
@@ -86,24 +86,24 @@ final class ScriptDevTools implements AutoCloseable {
         }
     }
 
-    JSONObject command(String method, JSONObject params) throws Exception {
+    public JSONObject command(String method, JSONObject params) throws Exception {
         return command("", method, params);
     }
 
-    JSONObject command(String sessionId, String method, JSONObject params) throws Exception {
+    public JSONObject command(String sessionId, String method, JSONObject params) throws Exception {
         return commandAsync(sessionId, method, params, 10000, sessionId.isEmpty()).get(11, TimeUnit.SECONDS);
     }
 
     /** Responses are resolved by the reader; event handlers must dispatch without waiting here. */
-    CompletableFuture<JSONObject> commandAsync(String method, JSONObject params, long timeoutMs) {
+    public CompletableFuture<JSONObject> commandAsync(String method, JSONObject params, long timeoutMs) {
         return commandAsync(method, params, timeoutMs, true);
     }
 
-    CompletableFuture<JSONObject> commandAsync(String method, JSONObject params, long timeoutMs, boolean closeOnTimeout) {
+    public CompletableFuture<JSONObject> commandAsync(String method, JSONObject params, long timeoutMs, boolean closeOnTimeout) {
         return commandAsync("", method, params, timeoutMs, closeOnTimeout);
     }
 
-    CompletableFuture<JSONObject> commandAsync(String sessionId, String method, JSONObject params, long timeoutMs, boolean closeOnTimeout) {
+    public CompletableFuture<JSONObject> commandAsync(String sessionId, String method, JSONObject params, long timeoutMs, boolean closeOnTimeout) {
         CompletableFuture<JSONObject> result = new CompletableFuture<>();
         Pending request = new Pending(sessionId, result);
         int id;
@@ -177,9 +177,9 @@ final class ScriptDevTools implements AutoCloseable {
         socket = null;
     }
     @Override public void close() { closeWithReason("调试连接已关闭"); }
-    void close(String reason) { closeWithReason(reason == null || reason.isEmpty() ? "调试连接已关闭" : reason); }
+    public void close(String reason) { closeWithReason(reason == null || reason.isEmpty() ? "调试连接已关闭" : reason); }
 
-    void sessionsDetached(java.util.Set<String> sessions) {
+    public void sessionsDetached(java.util.Set<String> sessions) {
         pending.forEach((id, request) -> {
             if (!request.session().isEmpty() && sessions.contains(request.session()) && pending.remove(id, request))
                 request.result().completeExceptionally(new CdpErrors.SessionDetachedException());

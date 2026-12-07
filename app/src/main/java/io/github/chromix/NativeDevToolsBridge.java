@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.core.ModuleLog;
+import io.github.chromix.core.ReloadWorkers;
 import android.annotation.SuppressLint;
 import android.content.pm.ApplicationInfo;
 import android.os.Handler;

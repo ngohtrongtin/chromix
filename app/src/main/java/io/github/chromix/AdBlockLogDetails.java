@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.core.ModuleLog;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Converts engine diagnostics into display fields before they enter the module history. */
-final class AdBlockLogDetails {
+public final class AdBlockLogDetails {
     static void complete(ModuleLog log, long id, JSONObject decision, String outcome) {
         if (id == 0) return;
         String status = switch (outcome) {
@@ -118,7 +120,7 @@ final class AdBlockLogDetails {
     private static final java.util.regex.Pattern SECRET_RULE_OPTION = java.util.regex.Pattern.compile(
             "(?i)(?:\\$|,)(?:header|requestheader|responseheader|cookie|authorization|token|auth)\\b");
 
-    static String safeRule(String rule) {
+    public static String safeRule(String rule) {
         if (rule == null || rule.isEmpty()) return "";
         if (rule.length() <= 256 && SAFE_RULE_PATTERN.matcher(rule).matches()
                 && !SECRET_RULE_OPTION.matcher(rule).find()) {

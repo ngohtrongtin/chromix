@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix;
 
+
+import io.github.chromix.core.CdpErrors;
+import io.github.chromix.core.ModuleLog;
+import io.github.chromix.core.ReloadWorkers;
+import io.github.chromix.core.ScriptDevTools;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.*;

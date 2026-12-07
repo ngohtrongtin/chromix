@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -7,19 +7,19 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ThreadFactory;
 
 /** Each module class loader owns a separate worker registry. Join only after closing its producers. */
-final class ReloadWorkers {
+public final class ReloadWorkers {
     private static final Set<Thread> threads = Collections.newSetFromMap(new WeakHashMap<>());
     private ReloadWorkers() {}
 
-    static synchronized Thread thread(Runnable task, String name) {
+    public static synchronized Thread thread(Runnable task, String name) {
         Thread thread = new Thread(task, name);
         threads.add(thread);
         return thread;
     }
 
-    static ThreadFactory named(String name) { return task -> thread(task, name); }
+    public static ThreadFactory named(String name) { return task -> thread(task, name); }
 
-    static void awaitStopped() {
+    public static void awaitStopped() {
         boolean interrupted = false;
         try {
             for (;;) {

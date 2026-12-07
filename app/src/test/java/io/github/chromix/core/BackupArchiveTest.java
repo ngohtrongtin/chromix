@@ -1,12 +1,14 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
+import io.github.chromix.AdBlockConfig;
+import io.github.chromix.ScriptStore;
 import org.junit.Test;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.*;
 import static org.junit.Assert.*;
-import static io.github.chromix.BackupArchive.Part.*;
+import static io.github.chromix.core.BackupArchive.Part.*;
 
 public final class BackupArchiveTest {
     @Test public void zipContainsOnlySelectedSeparateFilesAndPreservesUnicode() throws Exception {
@@ -111,7 +113,7 @@ public final class BackupArchiveTest {
 
         // Manifest alone without any data section must be rejected.
         assertThrows(IOException.class, () -> read(archive("manifest.json", manifest.getBytes(StandardCharsets.UTF_8))));
-        assertTrue(BackupPage.exportFileName().matches("^chromix-backup-\\d{8}-\\d{4}\\.zip$"));
+        assertTrue(BackupArchive.exportFileName().matches("^chromix-backup-\\d{8}-\\d{4}\\.zip$"));
     }
 
     @Test public void adBlockConfigMergeDeduplicatesAndNeverElevatesTrust() throws Exception {

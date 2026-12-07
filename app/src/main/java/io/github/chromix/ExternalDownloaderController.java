@@ -1,5 +1,10 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.DownloadRequest;
+import io.github.chromix.core.ExternalDownloader;
+import io.github.chromix.core.ModuleLog;
+import io.github.chromix.core.SystemDownloader;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;

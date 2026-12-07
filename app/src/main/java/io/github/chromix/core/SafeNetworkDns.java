@@ -1,4 +1,4 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import okhttp3.Dns;
 
@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Locale;
 
 /** DNS guard blocking SSRF to loopback, RFC 1918, link-local, metadata, and DNS-rebinding targets. */
-final class SafeNetworkDns implements Dns {
-    static final SafeNetworkDns PUBLIC_ONLY = new SafeNetworkDns(false);
-    static final SafeNetworkDns NO_DNS_REBINDING = new SafeNetworkDns(true);
+public final class SafeNetworkDns implements Dns {
+    public static final SafeNetworkDns PUBLIC_ONLY = new SafeNetworkDns(false);
+    public static final SafeNetworkDns NO_DNS_REBINDING = new SafeNetworkDns(true);
 
     private final boolean allowDirectPrivateLiteral;
 
@@ -29,7 +29,7 @@ final class SafeNetworkDns implements Dns {
         return filterAddresses(hostname, resolved, allowDirectPrivateLiteral);
     }
 
-    static List<InetAddress> filterAddresses(
+    public static List<InetAddress> filterAddresses(
             String hostname,
             List<InetAddress> resolved,
             boolean allowDirectPrivateLiteral) throws UnknownHostException {
@@ -47,7 +47,7 @@ final class SafeNetworkDns implements Dns {
         return allowed;
     }
 
-    static boolean isPrivateOrLoopbackHost(String host) {
+    public static boolean isPrivateOrLoopbackHost(String host) {
         if (host == null || host.isEmpty()) return false;
         String h = stripBracketsAndDot(host).toLowerCase(Locale.ROOT);
         if (h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".local")) {
@@ -63,13 +63,13 @@ final class SafeNetworkDns implements Dns {
         return false;
     }
 
-    static boolean isDirectLoopbackOrIpLiteral(String host) {
+    public static boolean isDirectLoopbackOrIpLiteral(String host) {
         if (host == null || host.isEmpty()) return false;
         String h = stripBracketsAndDot(host).toLowerCase(Locale.ROOT);
         return h.equals("localhost") || h.endsWith(".localhost") || isIpLiteral(h);
     }
 
-    static boolean isBlockedAddress(InetAddress address) {
+    public static boolean isBlockedAddress(InetAddress address) {
         if (address == null) return true;
         if (address.isAnyLocalAddress()
                 || address.isLoopbackAddress()

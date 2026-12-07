@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package io.github.chromix;
+package io.github.chromix.core;
 
 import java.io.IOException;
 import java.util.Locale;
@@ -7,14 +7,14 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 
 /** Typed CDP transport/protocol exceptions and unified error classification shared across subsystems. */
-final class CdpErrors {
+public final class CdpErrors {
     private CdpErrors() {}
 
-    static final class ProtocolException extends IOException {
-        final int code;
-        final String protocolMessage;
+    public static final class ProtocolException extends IOException {
+        public final int code;
+        public final String protocolMessage;
 
-        ProtocolException(int code, String protocolMessage) {
+        public ProtocolException(int code, String protocolMessage) {
             super("Chrome 拒绝协议调用（" + code
                     + (protocolMessage == null || protocolMessage.isEmpty() ? "" : ": " + protocolMessage) + "）");
             this.code = code;
@@ -22,22 +22,22 @@ final class CdpErrors {
         }
     }
 
-    static final class SessionDetachedException extends IOException {
-        SessionDetachedException() { super("iframe 已分离"); }
+    public static final class SessionDetachedException extends IOException {
+        public SessionDetachedException() { super("iframe 已分离"); }
     }
 
-    static final class ServiceUnavailableException extends IOException {
-        ServiceUnavailableException(String message, Throwable cause) { super(message, cause); }
+    public static final class ServiceUnavailableException extends IOException {
+        public ServiceUnavailableException(String message, Throwable cause) { super(message, cause); }
     }
 
-    static Throwable unwrap(Throwable error) {
+    public static Throwable unwrap(Throwable error) {
         while ((error instanceof ExecutionException || error instanceof CompletionException) && error.getCause() != null) {
             error = error.getCause();
         }
         return error;
     }
 
-    static String message(Throwable failure) {
+    public static String message(Throwable failure) {
         if (failure == null) return "";
         failure = unwrap(failure);
         String text = failure.getMessage();
@@ -51,7 +51,7 @@ final class CdpErrors {
         return failure.getClass().getSimpleName();
     }
 
-    static boolean isGoneTarget(Throwable error) {
+    public static boolean isGoneTarget(Throwable error) {
         Throwable root = unwrap(error);
         if (root instanceof SessionDetachedException) return true;
         if (root instanceof ProtocolException pe) {
@@ -69,7 +69,7 @@ final class CdpErrors {
                 || text.contains("iframe 已分离");
     }
 
-    static boolean isAlreadyRemoved(Throwable error) {
+    public static boolean isAlreadyRemoved(Throwable error) {
         if (isGoneTarget(error)) return true;
         Throwable root = unwrap(error);
         String text = (root instanceof ProtocolException pe ? pe.protocolMessage : message(root)).toLowerCase(Locale.ROOT);
@@ -79,7 +79,7 @@ final class CdpErrors {
                 || text.contains("no script");
     }
 
-    static boolean isStaleRequest(Throwable error) {
+    public static boolean isStaleRequest(Throwable error) {
         if (isGoneTarget(error)) return true;
         Throwable root = unwrap(error);
         String text = (root instanceof ProtocolException pe ? pe.protocolMessage : message(root)).toLowerCase(Locale.ROOT);

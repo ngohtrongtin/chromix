@@ -1,5 +1,8 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.ChromixPolicy;
+import io.github.chromix.core.OpenSourceLicenses;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;

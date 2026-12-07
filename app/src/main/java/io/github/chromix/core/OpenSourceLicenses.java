@@ -1,19 +1,20 @@
-package io.github.chromix;
+package io.github.chromix.core;
 
 import android.content.Context;
+import io.github.chromix.BuildConfig;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Third-party open-source components bundled or referenced by chromix. */
-final class OpenSourceLicenses {
-    static final String REPO_URL = "https://github.com/sa-yuyu/chromix";
-    static final String RELEASES_URL = "https://github.com/sa-yuyu/chromix/releases";
+public final class OpenSourceLicenses {
+    public static final String REPO_URL = "https://github.com/sa-yuyu/chromix";
+    public static final String RELEASES_URL = "https://github.com/sa-yuyu/chromix/releases";
 
-    record Entry(String name, String author, String license, String description, String url, String assetFile) { }
+    public record Entry(String name, String author, String license, String description, String url, String assetFile) { }
 
-    static final List<Entry> ENTRIES = List.of(
+    public static final List<Entry> ENTRIES = List.of(
             new Entry(
                     "uBlock Origin",
                     "Raymond Hill",
@@ -162,7 +163,7 @@ final class OpenSourceLicenses {
 
     private OpenSourceLicenses() { }
 
-    static String readLicenseText(Context context, Entry entry) {
+    public static String readLicenseText(Context context, Entry entry) {
         if (entry == null) return "";
         if (entry.assetFile() != null && !entry.assetFile().isEmpty()) {
             String assetPath = "licenses/" + entry.assetFile();

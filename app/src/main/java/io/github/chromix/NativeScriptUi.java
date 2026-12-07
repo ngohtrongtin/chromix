@@ -1,5 +1,11 @@
 package io.github.chromix;
 
+
+import io.github.chromix.core.ChromixPolicy;
+import io.github.chromix.core.ModuleLog;
+import io.github.chromix.core.OpenSourceLicenses;
+import io.github.chromix.core.ReloadWorkers;
+import io.github.chromix.core.ScriptDevTools;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
