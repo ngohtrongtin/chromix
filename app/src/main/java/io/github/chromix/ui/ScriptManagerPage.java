@@ -210,7 +210,7 @@ final class ScriptManagerPage {
             view.pull.refreshing(checkingNow);
             view.progress.setVisibility(checkingNow || batchRunning ? View.VISIBLE : View.GONE);
             view.updateStatus.setText(updater.statusText());
-            view.updateHint.setText(updater.hintText());
+            view.updateHint.setText(Vi.t(updater.hintText()));
             view.checkAction.setEnabled(!batchRunning);
             view.checkAction.setContentDescription(view.updateStatus.getText() + "，" + view.updateHint.getText());
             view.updateAll.setEnabled(!checkingNow && !batchRunning && availableCount > 0);

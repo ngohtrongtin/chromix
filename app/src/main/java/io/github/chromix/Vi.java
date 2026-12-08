@@ -106,7 +106,7 @@ public final class Vi {
         TRANSLATIONS.put("上次更新 ", "Cập nhật lần cuối");
         TRANSLATIONS.put("下一个", "Tiếp");
         TRANSLATIONS.put("下一段", "Đoạn tiếp theo");
-        TRANSLATIONS.put("下拉或点击检查更新", "下拉或点击检查更新");
+        TRANSLATIONS.put("下拉或点击检查更新", "Kéo xuống hoặc bấm để kiểm tra cập nhật");
         TRANSLATIONS.put("下拉检查更新", "Kéo xuống để kiểm tra cập nhật");
         TRANSLATIONS.put("下载", "TẢI VỀ");
         TRANSLATIONS.put("下载内容", "Tải xuống nội dung");

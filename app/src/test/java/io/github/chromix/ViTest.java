@@ -12,6 +12,10 @@ public final class ViTest {
         assertEquals("Cài đặt", Vi.t("设置"));
     }
 
+    @Test public void defaultScriptUpdateHintIsVietnamese() {
+        assertEquals("Kéo xuống hoặc bấm để kiểm tra cập nhật", Vi.t("下拉或点击检查更新"));
+    }
+
     @Test public void unknownTextIsPreserved() {
         assertEquals("Hello", Vi.t("Hello"));
         assertEquals("", Vi.t(""));
