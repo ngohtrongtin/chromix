@@ -135,6 +135,7 @@ public final class Vi {
         TRANSLATIONS.put("广告拦截", "Chặn quảng cáo");
         TRANSLATIONS.put("匹配", "Khớp");
         TRANSLATIONS.put("已拦截", "Đã chặn");
+        TRANSLATIONS.put("当前页面已启用", "Trang hiện tại đã bật");
         TRANSLATIONS.put("开放源代码许可", "Giấy phép mã nguồn mở");
         TRANSLATIONS.put("当前脚本修改尚未保存，关闭后将丢失本次更改。", "Script hiện tại chưa được lưu; đóng sẽ mất các thay đổi trong lần này.");
         TRANSLATIONS.put("待重启", "Chờ khởi động lại");
