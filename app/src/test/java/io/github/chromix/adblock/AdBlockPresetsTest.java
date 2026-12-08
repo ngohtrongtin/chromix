@@ -69,10 +69,10 @@ public class AdBlockPresetsTest {
         assertTrue(AdBlockPresets.mirrors("https://example.com/custom.txt").isEmpty());
     }
 
-    @Test public void defaultsEnableRecommendedMobileSubscriptionsWithGlobalOn() throws Exception {
+    @Test public void defaultsEnableRecommendedMobileSubscriptionsWithGlobalOff() throws Exception {
         AdBlockConfig defaults = AdBlockConfig.defaults();
         JSONObject json = defaults.toJson();
-        assertTrue(json.getBoolean("enabled"));
+        assertFalse(json.getBoolean("enabled"));
         assertEquals(14, defaults.subscriptionCount);
         JSONArray subs = json.getJSONArray("subscriptions");
         int enabledCount = 0;

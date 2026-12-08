@@ -42,11 +42,11 @@ public final class AdBlockCocCocModeTest {
         assertFalse(subscription(sources, AdBlockPresets.ACCEPTABLE_ADS_URL).getBoolean("enabled"));
     }
 
-    @Test public void freshConfigsEnableAdBlockingWithRecommendedMobileLists() throws Exception {
+    @Test public void freshConfigsKeepAdBlockingOptInWithRecommendedMobileLists() throws Exception {
         AdBlockConfig defaults = AdBlockConfig.defaults();
         JSONObject json = defaults.toJson();
 
-        assertTrue(json.getBoolean("enabled"));
+        assertFalse(json.getBoolean("enabled"));
         assertTrue(subscription(json.getJSONArray("subscriptions"), AdBlockPresets.ABPVN_URL).getBoolean("enabled"));
         assertTrue(subscription(json.getJSONArray("subscriptions"), AdBlockPresets.ACCEPTABLE_ADS_URL) != null);
         assertFalse(subscription(json.getJSONArray("subscriptions"), AdBlockPresets.ACCEPTABLE_ADS_URL).getBoolean("enabled"));
