@@ -47,10 +47,17 @@ public final class ChromePageInfoHooks {
     public enum Tone { ACCENT, SUCCESS, WARNING, MUTED }
     public record RowSummary(String badge, String detail, Tone tone) {
         public String subtitle() {
-            String translatedBadge = Vi.t(badge);
+            String translatedBadge = translateDynamicBadge(badge);
             String translatedDetail = Vi.t(detail);
             if (translatedBadge.isEmpty()) return translatedDetail;
             return translatedDetail.isEmpty() ? translatedBadge : translatedBadge + " · " + translatedDetail;
+        }
+
+        private static String translateDynamicBadge(String value) {
+            if (value == null || value.isEmpty()) return "";
+            if (value.startsWith("匹配 ")) return Vi.t("匹配") + " " + value.substring(3).trim();
+            if (value.startsWith("已拦截 ")) return Vi.t("已拦截") + " " + value.substring(4).trim();
+            return Vi.t(value);
         }
     }
 

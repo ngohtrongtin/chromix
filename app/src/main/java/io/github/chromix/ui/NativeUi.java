@@ -745,7 +745,7 @@ public final class NativeUi {
                 ? clip.getItemAt(0).coerceToText(activity) : null;
         String pasted = text == null ? "" : text.toString().trim();
         if (pasted.isEmpty()) {
-            field.setError("剪贴板为空");
+            field.setError(Vi.t("剪贴板为空"));
             return;
         }
         String current = field.input.getText().toString();

@@ -443,7 +443,7 @@ public final class NativeScriptUi {
                 Object scripts = prefs.linkToggle(features, "启用用户脚本", "脚本设置与权限",
                         () -> pages.open(activity, "script_settings"), () -> store.allowed("global"), value -> {
                             store.policy("global", value);
-                            toast(activity, "刷新页面后生效；已运行脚本需刷新停止");
+                            toast(activity, Vi.t("刷新页面后生效；已运行脚本需刷新停止"));
                             page.refresh.run();
                         });
                 Object adSwitch = prefs.toggle(features, "启用广告过滤", "普通标签页的网络过滤和元素隐藏，开启后请刷新网页",
@@ -555,7 +555,7 @@ public final class NativeScriptUi {
                 });
                 prefs.row(prefs.screen, "重跑失败项", "仅重新执行包含上次失败用例的分组，保留其余结果", () -> {
                     if (adblock.selfTest.busy()) throw new IllegalStateException("请等待广告拦截测试结束");
-                    if (!selfTest.retryFailed(activity)) toast(activity, "当前没有失败项");
+                    if (!selfTest.retryFailed(activity)) toast(activity, Vi.t("当前没有失败项"));
                 });
                 prefs.row(prefs.screen, "停止测试", "保留本轮已完成的结果", selfTest::cancel);
                 prefs.row(prefs.screen, "复制完整报告", "包含模块和 Chrome 版本、原生桥接、耗时及逐项结果", () -> {
@@ -606,7 +606,7 @@ public final class NativeScriptUi {
                 activity.getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard == null) throw new IllegalStateException("剪贴板不可用");
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, report));
-        toast(activity, "测试报告已复制");
+        toast(activity, Vi.t("测试报告已复制"));
     }
 
     void showGroupPicker(Activity activity, String title, String[] labels, java.util.function.IntConsumer onPick) {
@@ -626,7 +626,7 @@ public final class NativeScriptUi {
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView item = new TextView(ctx);
-            item.setText(labels[i]);
+            item.setText(Vi.t(labels[i]));
             item.setTextSize(15);
             item.setTextColor(itemText);
             item.setMinHeight(dp(ctx, 48));
@@ -648,7 +648,7 @@ public final class NativeScriptUi {
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) actions.getLayoutParams()).topMargin = dp(ctx, 16);
         Button cancel = material.tonalButton(ctx);
-        cancel.setText("取消");
+        cancel.setText(Vi.t("取消"));
         cancel.setOnClickListener(v -> dialog.dismiss());
         actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
         NativeUi.presentDialog(activity, dialog, layout, 400);
@@ -690,12 +690,12 @@ public final class NativeScriptUi {
         catch (Exception ignored) { tabId = -1; }
         final int targetId = tabId;
         if (targetId < 0) {
-            toast(activity, "请手动刷新当前页面");
+            toast(activity, Vi.t("请手动刷新当前页面"));
             return;
         }
         network.submit(() -> {
             boolean ok = ScriptDevTools.reloadTab(targetId);
-            if (!ok) post(() -> toast(activity, "自动刷新未就绪，请手动刷新页面"));
+            if (!ok) post(() -> toast(activity, Vi.t("自动刷新未就绪，请手动刷新页面")));
         });
     }
 
@@ -743,7 +743,7 @@ public final class NativeScriptUi {
     void panelSwitch(LinearLayout parent, String label, boolean checked, java.util.function.Consumer<Boolean> change) {
         CompoundButton toggle = material.toggle(parent.getContext());
         toggle.setChecked(checked); toggle.setMinHeight(dp(parent.getContext(), 48));
-        toggle.setContentDescription(label); toggle.setTooltipText(label);
+        String translated = Vi.t(label); toggle.setContentDescription(translated); toggle.setTooltipText(translated);
         toggle.setOnCheckedChangeListener((view, enabled) -> attempt(parent.getContext(), () -> change.accept(enabled)));
         parent.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
     }

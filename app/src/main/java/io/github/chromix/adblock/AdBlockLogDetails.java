@@ -2,6 +2,7 @@
 package io.github.chromix.adblock;
 
 
+import io.github.chromix.Vi;
 import io.github.chromix.core.ModuleLog;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -68,7 +69,8 @@ public final class AdBlockLogDetails {
         StringBuilder out = new StringBuilder();
         JSONArray origins = decision.optJSONArray("origins");
         if (origins == null || origins.length() == 0) {
-            out.append("订阅来源　未能定位\n命中规则　").append(decision.optString("rule", "未提供"));
+            out.append(Vi.t("订阅来源") + "　" + Vi.t("未能定位") + "\n" + Vi.t("命中规则") + "　")
+                    .append(decision.optString("rule", Vi.t("未提供")));
             return out.toString();
         }
         for (int i = 0; i < origins.length() && out.length() < 12 * 1024; i++) {
@@ -135,14 +137,14 @@ public final class AdBlockLogDetails {
             String source = origin.optString("source");
             String resource = ModuleLog.safeUrl(origin.optString("resource"));
             if (!resource.isEmpty()) field(details, "子列表", resource);
-            field(details, "规则来源", ("user-rules".equals(source) ? "自定义规则" : ModuleLog.safeUrl(source))
-                    + " · 第 " + origin.optInt("line") + " 行");
+            field(details, "规则来源", ("user-rules".equals(source) ? Vi.t("自定义规则") : ModuleLog.safeUrl(source))
+                    + " · " + Vi.t("第") + " " + origin.optInt("line") + " " + Vi.t("行"));
         }
     }
     private static void field(StringBuilder out, String label, String value) {
         if (value.isEmpty() || out.length() >= 4096) return;
         if (out.length() > 0) out.append('\n');
-        out.append(label).append("　").append(clip(value));
+        out.append(Vi.t(label)).append("　").append(clip(Vi.t(value)));
     }
     private static String clip(String text) { return text.length() > 4096 ? text.substring(0, 4096) + "…" : text; }
 }

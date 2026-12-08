@@ -2,6 +2,9 @@
 package io.github.chromix.ui;
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.script.ScriptDetails;
 import io.github.chromix.script.ScriptStore;
 import io.github.chromix.script.UserScript;
@@ -88,7 +91,7 @@ final class ScriptDetailsPage {
         exclusionCount.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         Runnable exclusionsChanged = () -> {
             page.refresh.run();
-            NativeUi.snackbar(scroll, "已保存，刷新网页后生效", null, null);
+            NativeUi.snackbar(scroll, Vi.t("已保存，刷新网页后生效"), null, null);
         };
         ui.iconAction(exclusionHeader, "添加", "添加排除规则", () ->
                 ui.editExclusion(activity, detailEntry(page).id, null, exclusionsChanged));
@@ -115,7 +118,7 @@ final class ScriptDetailsPage {
         TextView permissionLabel = ui.text(permissionRow, "允许此脚本访问 HttpOnly Cookie", 16);
         permissionLabel.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         CompoundButton httpOnly = ui.material.toggle(context);
-        httpOnly.setContentDescription("允许此脚本访问 HttpOnly Cookie");
+        httpOnly.setContentDescription(Vi.t("允许此脚本访问 HttpOnly Cookie"));
         httpOnly.setMinHeight(NativeUi.dp(context, 48));
         permissionRow.addView(httpOnly);
         permissions.addView(permissionRow);
@@ -126,7 +129,7 @@ final class ScriptDetailsPage {
                 ScriptStore.Entry entry = detailEntry(page);
                 ui.store.policy(ScriptStore.cookiePermission(entry.id), enabled);
             } catch (RuntimeException failure) {
-                NativeUi.snackbar(scroll, "设置保存失败", null, null);
+                NativeUi.snackbar(scroll, Vi.t("设置保存失败"), null, null);
             }
             page.refresh.run();
         };

@@ -3,6 +3,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.script.ScriptDomains;
 import io.github.chromix.script.ScriptEngine;
 import io.github.chromix.script.ScriptExclusions;
@@ -66,7 +69,7 @@ final class ScriptPagePanel {
             TextView empty = ui.secondary(container, "当前没有打开的标签页");
             empty.setPadding(0, NativeScriptUi.dp(context, 8), 0, NativeScriptUi.dp(context, 12));
             Button manage = ui.material.compactOutlinedButton(context);
-            manage.setText("管理用户脚本");
+            manage.setText(Vi.t("管理用户脚本"));
             manage.setOnClickListener(v -> { host.dismiss(); ui.pages.openFromPanel(activity, "scripts"); });
             container.addView(manage, new LinearLayout.LayoutParams(-2, -2));
             return new NativeScriptUi.PanelSession(() -> { }, () -> { });
@@ -270,7 +273,7 @@ final class ScriptPagePanel {
                                     if (ok) {
                                         if (command.optBoolean("autoClose", true)) host.dismiss();
                                         else run();
-                                    } else ui.toast(context, "命令未执行：页面已变化、脚本已停用或回调异常");
+                                    } else ui.toast(context, Vi.t("命令未执行：页面已变化、脚本已停用或回调异常"));
                                 });
                             }));
                         }
@@ -343,7 +346,7 @@ final class ScriptPagePanel {
         Context ctx = dialog.getContext();
         LinearLayout layout = NativeUi.dialogContainer(ctx);
         layout.addView(NativeUi.dialogTitle(ctx, title, false), new LinearLayout.LayoutParams(-1, -2));
-        TextView hint = NativeUi.dialogBody(ctx, "匹配的网页将跳过运行此脚本，保存后刷新网页生效", false);
+        TextView hint = NativeUi.dialogBody(ctx, Vi.t("匹配的网页将跳过运行此脚本，保存后刷新网页生效"), false);
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
         hintLp.topMargin = NativeScriptUi.dp(ctx, 4);
         layout.addView(hint, hintLp);
@@ -380,7 +383,7 @@ final class ScriptPagePanel {
         LinearLayout buttons = ui.actions(layout);
         buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) buttons.getLayoutParams()).topMargin = NativeScriptUi.dp(ctx, 20);
-        Button cancel = ui.material.tonalButton(ctx); cancel.setText("取消");
+        Button cancel = ui.material.tonalButton(ctx); cancel.setText(Vi.t("取消"));
         cancel.setOnClickListener(v -> { ui.hideKeyboard(input); dialog.dismiss(); });
         buttons.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
         Button saveBtn = ui.material.button(ctx, true); saveBtn.setText(previous == null ? "添加" : "保存");
@@ -446,10 +449,10 @@ final class ScriptPagePanel {
             String editing;
             Button submit;
             void reset() {
-                editing = null; input.setText(""); field.setError(null); submit.setText("添加");
+                editing = null; input.setText(""); field.setError(null); submit.setText(Vi.t("添加"));
             }
             void edit(String rule) {
-                editing = rule; input.setText(rule); field.setError(null); submit.setText("保存修改");
+                editing = rule; input.setText(rule); field.setError(null); submit.setText(Vi.t("保存修改"));
                 input.requestFocus(); input.setSelection(input.length());
                 input.post(() -> input.requestRectangleOnScreen(
                         new android.graphics.Rect(0, 0, input.getWidth(), input.getHeight())));
@@ -474,7 +477,7 @@ final class ScriptPagePanel {
         RuleEditor editor = new RuleEditor();
         if (url != null) {
             try { input.setText(ScriptExclusions.defaultRule(url)); }
-            catch (IllegalArgumentException invalid) { field.setError("当前网址过长或格式特殊，请填写需要排除的路径"); }
+            catch (IllegalArgumentException invalid) { field.setError(Vi.t("当前网址过长或格式特殊，请填写需要排除的路径")); }
             String host = UserScript.site(url), domain = ScriptDomains.registrable(host);
             List<String> hosts = new ArrayList<>(); hosts.add(host);
             if (!domain.isEmpty()) hosts.add("*." + domain);

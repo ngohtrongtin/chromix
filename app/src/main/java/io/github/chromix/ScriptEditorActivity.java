@@ -4,6 +4,9 @@ package io.github.chromix;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.ui.NativeUi;
 import io.github.chromix.script.ScriptEditorBridge;
 import io.github.chromix.script.UserScript;
@@ -158,6 +161,10 @@ public final class ScriptEditorActivity extends Activity {
         setContentView(loading);
     }
 
+    static String displayTitle(String title) {
+        return title == null || title.isEmpty() ? Vi.t("编辑脚本") : title;
+    }
+
     private void finishCreate(String title, String loaded) {
         buildUi(title, loaded);
         applyWindowColors();
@@ -213,7 +220,7 @@ public final class ScriptEditorActivity extends Activity {
         toolbar.addView(titleBox, new LinearLayout.LayoutParams(0, -2, 1));
 
         TextView titleView = new TextView(this);
-        titleView.setText(TextUtils.isEmpty(title) ? Vi.t("编辑脚本") : Vi.t(title));
+        titleView.setText(displayTitle(title));
         titleView.setTextSize(17);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setTextColor(fg);
@@ -504,7 +511,7 @@ public final class ScriptEditorActivity extends Activity {
         Context ctx = dialog.getContext();
         NativeUi material = new NativeUi();
         LinearLayout layout = NativeUi.dialogContainer(ctx);
-        layout.addView(NativeUi.dialogTitle(ctx, "跳转到行", false), new LinearLayout.LayoutParams(-1, -2));
+        layout.addView(NativeUi.dialogTitle(ctx, Vi.t("跳转到行"), false), new LinearLayout.LayoutParams(-1, -2));
 
         NativeUi.OutlinedField lineField = material.outlinedField(
                 ctx, "行号", "1 – " + lineCount, "Tổng " + lineCount + " dòng", true, null, null);
@@ -527,7 +534,7 @@ public final class ScriptEditorActivity extends Activity {
                 dialog.dismiss();
                 editor.jumpToLine(target - 1);
             } catch (NumberFormatException ignored) {
-                lineField.setError("请输入有效行号");
+                lineField.setError(Vi.t("请输入有效行号"));
             }
         };
         input.setOnEditorActionListener((v, actionId, event) -> {
@@ -611,9 +618,9 @@ public final class ScriptEditorActivity extends Activity {
         LinearLayout layout = NativeUi.dialogContainer(ctx);
         layout.addView(NativeUi.dialogHeroIcon(ctx, "删除",
                 NativeUi.errorContainer(ctx), NativeUi.onErrorContainer(ctx)));
-        layout.addView(NativeUi.dialogTitle(ctx, "放弃未保存的修改？", true),
+        layout.addView(NativeUi.dialogTitle(ctx, Vi.t("放弃未保存的修改？"), true),
                 new LinearLayout.LayoutParams(-1, -2));
-        TextView body = NativeUi.dialogBody(ctx, "当前脚本修改尚未保存，关闭后将丢失本次更改。", true);
+        TextView body = NativeUi.dialogBody(ctx, Vi.t("当前脚本修改尚未保存，关闭后将丢失本次更改。"), true);
         LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(-1, -2);
         bodyLp.topMargin = dp(10);
         layout.addView(body, bodyLp);

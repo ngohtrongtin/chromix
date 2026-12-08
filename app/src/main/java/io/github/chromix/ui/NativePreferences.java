@@ -252,7 +252,7 @@ final class NativePreferences {
                         selected = idx;
                         valueView.setText(Vi.t(option.title()));
                         try { change.accept(idx); }
-                        catch (RuntimeException failure) { NativeUi.snackbar(row, "设置保存失败", null, null); }
+                        catch (RuntimeException failure) { NativeUi.snackbar(row, Vi.t("设置保存失败"), null, null); }
                     }
                 });
                 LinearLayout.LayoutParams optLp = new LinearLayout.LayoutParams(-1, -2);
@@ -313,7 +313,7 @@ final class NativePreferences {
         control.setOnCheckedChangeListener((button, checked) -> {
             if (row.syncing) return;
             try { change.accept(checked); }
-            catch (RuntimeException failure) { NativeUi.snackbar(row, "设置保存失败", null, null); }
+            catch (RuntimeException failure) { NativeUi.snackbar(row, Vi.t("设置保存失败"), null, null); }
             finally { row.checked(value.getAsBoolean()); }
         });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);

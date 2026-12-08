@@ -3,6 +3,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.script.ScriptInstallLink;
 import io.github.chromix.script.ScriptStore;
 import io.github.chromix.host.ChromeHost;
@@ -111,7 +114,7 @@ final class ExternalDownloaderController {
             String target = ExternalDownloader.effectiveTarget(activity, store.externalDownloader());
             Intent intent = ExternalDownloader.launchIntent(activity, target);
             if (intent == null) {
-                ui.toast(activity, "下载器没有可用的打开入口，显示 Chrome 下载内容");
+                ui.toast(activity, Vi.t("下载器没有可用的打开入口，显示 Chrome 下载内容"));
                 return false;
             }
             activity.startActivity(intent);
@@ -155,7 +158,7 @@ final class ExternalDownloaderController {
             }
             catch (RuntimeException failure) {
                 log.warnFailure(ModuleLog.Source.MODULE, "external_download", "外部下载器启动失败，使用 Chrome", detail, failure);
-                ui.toast(activity, "无法打开下载器，继续使用 Chrome 下载");
+                ui.toast(activity, Vi.t("无法打开下载器，继续使用 Chrome 下载"));
                 return false;
             }
             // Delivery already succeeded; logging failure must not also start Chrome's download.
@@ -174,7 +177,7 @@ final class ExternalDownloaderController {
         if (!SystemDownloader.available(activity)) {
             log.warnFailure(ModuleLog.Source.MODULE, "system_download", "系统下载服务不可用，使用 Chrome", detail,
                     new IllegalStateException("系统下载服务不可用"));
-            ui.toast(activity, "系统下载器不可用，继续使用 Chrome 下载");
+            ui.toast(activity, Vi.t("系统下载器不可用，继续使用 Chrome 下载"));
             return false;
         }
         Context appContext = activity.getApplicationContext();
@@ -184,7 +187,7 @@ final class ExternalDownloaderController {
                 task = SystemDownloader.enqueue(appContext, address, SystemDownloader.Metadata.empty(address));
             } catch (RuntimeException failure) {
                 log.warnFailure(ModuleLog.Source.MODULE, "system_download", "系统下载任务创建失败，使用 Chrome", detail, failure);
-                ui.toast(activity, "系统下载任务创建失败，继续使用 Chrome 下载");
+                ui.toast(activity, Vi.t("系统下载任务创建失败，继续使用 Chrome 下载"));
                 return false;
             }
             try {
@@ -206,7 +209,7 @@ final class ExternalDownloaderController {
                     log.failure(ModuleLog.Source.MODULE, "system_download", "系统下载任务创建失败", detail, failure);
                     ui.post(() -> {
                         Activity host = activityRef.get();
-                        ui.toast(host != null && ui.alive(host) ? host : appContext, "系统下载任务创建失败");
+                        ui.toast(host != null && ui.alive(host) ? host : appContext, Vi.t("系统下载任务创建失败"));
                     });
                     return;
                 }
@@ -226,7 +229,7 @@ final class ExternalDownloaderController {
             });
         } catch (RuntimeException failure) {
             log.warnFailure(ModuleLog.Source.MODULE, "system_download", "系统下载任务调度失败，使用 Chrome", detail, failure);
-            ui.toast(activity, "系统下载器不可用，继续使用 Chrome 下载");
+            ui.toast(activity, Vi.t("系统下载器不可用，继续使用 Chrome 下载"));
             return false;
         }
         return true;

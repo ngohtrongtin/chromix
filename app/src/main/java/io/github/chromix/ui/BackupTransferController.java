@@ -5,6 +5,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.BuildConfig;
 import io.github.chromix.script.DocumentResult;
 import io.github.chromix.script.ScriptFile;
@@ -86,7 +89,7 @@ final class BackupTransferController {
     }
 
     void startBackupExport(Activity activity, EnumSet<BackupArchive.Part> selected) {
-        ui.toast(activity, "正在准备备份…");
+        ui.toast(activity, Vi.t("正在准备备份…"));
         runFile(() -> {
             File temp = null;
             try {
@@ -212,7 +215,7 @@ final class BackupTransferController {
                     } finally {
                         output.cleanup();
                     }
-                    ui.main.post(() -> ui.toast(context, "已导出"));
+                    ui.main.post(() -> ui.toast(context, Vi.t("已导出")));
                 } else {
                     String source;
                     ScriptStore.BackupPreview preview;

@@ -5,6 +5,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.script.UserScript;
 import io.github.chromix.adblock.AdBlockPickerPresentation;
 import io.github.chromix.adblock.AdBlockSession;
@@ -58,7 +61,7 @@ final class AdBlockPanels {
             TextView empty = ui.secondary(container, "当前没有打开的标签页");
             empty.setPadding(0, NativeUi.dp(ctx, 8), 0, NativeUi.dp(ctx, 12));
             Button settingsBtn = ui.material.compactOutlinedButton(ctx);
-            settingsBtn.setText("广告拦截设置");
+            settingsBtn.setText(Vi.t("广告拦截设置"));
             settingsBtn.setOnClickListener(v -> { host.dismiss(); ui.pages.open(activity, "adblock"); });
             container.addView(settingsBtn, new LinearLayout.LayoutParams(-2, -2));
             return new NativeScriptUi.PanelSession(() -> { }, () -> { });
@@ -124,7 +127,7 @@ final class AdBlockPanels {
             ((LinearLayout.LayoutParams) quickActions.getLayoutParams()).topMargin = NativeUi.dp(ctx, host.embedded() ? 8 : 12);
 
             Button pickBtn = ui.material.tonalButton(ctx);
-            pickBtn.setText("手动标记元素");
+            pickBtn.setText(Vi.t("手动标记元素"));
             pickBtn.setTextSize(13);
             pickBtn.setOnClickListener(v -> ui.attempt(activity, () -> {
                 AdBlockSession session = ui.adblock.session(contents);
@@ -139,7 +142,7 @@ final class AdBlockPanels {
             quickActions.addView(pickBtn, pickLp);
 
             logBtn = ui.material.outlinedButton(ctx);
-            logBtn.setText("拦截记录");
+            logBtn.setText(Vi.t("拦截记录"));
             logBtn.setTextSize(13);
             logBtn.setOnClickListener(v -> ui.attempt(activity, () -> {
                 Bundle args = ChromeSettingsPages.args("adblock_requests");
@@ -167,13 +170,13 @@ final class AdBlockPanels {
             if (identity != null) {
                 String state = ui.adblock.tabStatus(contents, site);
                 String count = ui.adblock.tabBlocked(contents, url);
-                String label = state + " · 本页已拦截 " + count;
+                String label = Vi.t(state) + Vi.t(" · 本页已拦截 ") + count;
                 if (!TextUtils.equals(status.getText(), label)) {
                     status.setText(label);
-                    identity.setContentDescription(site + "，" + state + "，本页拦截 " + count);
+                    identity.setContentDescription(site + "，" + Vi.t(state) + "，" + Vi.t("本页拦截") + " " + count);
                 }
                 if (finalLogBtn != null) {
-                    String btnLabel = "拦截记录 (" + count + ")";
+                    String btnLabel = Vi.t("拦截记录") + " (" + count + ")";
                     if (!TextUtils.equals(finalLogBtn.getText(), btnLabel)) finalLogBtn.setText(btnLabel);
                 }
             }
@@ -208,11 +211,11 @@ final class AdBlockPanels {
         gripParams.bottomMargin = NativeUi.dp(context, 6); handle.addView(grip, gripParams);
         TextView caption = ui.text(handle, "选择元素", 13); caption.setPadding(0, 0, 0, 0);
         caption.setMaxLines(1); caption.setEllipsize(TextUtils.TruncateAt.END);
-        handle.setContentDescription("拖动移动，点击展开或收起元素选择器");
+        handle.setContentDescription(Vi.t("拖动移动，点击展开或收起元素选择器"));
         handle.setFocusable(true); NativeUi.selectable(handle, 16);
         TextView status = ui.secondary(layout, "点击网页元素选择隐藏区域");
         status.setMaxLines(3); status.setEllipsize(TextUtils.TruncateAt.END);
-        EditText selector = ui.material.inputNoAutofill(context); selector.setHint("CSS 选择器");
+        EditText selector = ui.material.inputNoAutofill(context); selector.setHint(Vi.t("CSS 选择器"));
         selector.setMaxLines(2); selector.setTextSize(14);
         selector.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         LinearLayout.LayoutParams selectorParams = new LinearLayout.LayoutParams(-1, -2);
@@ -228,7 +231,7 @@ final class AdBlockPanels {
                 undo.setVisibility(previewing && !presentation.expanded ? View.VISIBLE : View.GONE);
                 quickSave.setVisibility(selected && !presentation.expanded ? View.VISIBLE : View.GONE);
                 NativeUi.centeredIcon(unfold, presentation.expanded ? "收起" : "展开");
-                String label = presentation.expanded ? "收起选择器" : "展开选择器";
+                String label = Vi.t(presentation.expanded ? "收起选择器" : "展开选择器");
                 unfold.setContentDescription(label); unfold.setTooltipText(label);
                 floating.present(presentation.expanded, presentation.dockTop, newSelection);
             }
@@ -238,7 +241,7 @@ final class AdBlockPanels {
                 reselect.setEnabled(!busy);
                 parent.setEnabled(!busy && selected);
                 preview.setEnabled(!busy && selected);
-                preview.setText(previewing ? "取消预览" : "预览");
+                preview.setText(Vi.t(previewing ? "取消预览" : "预览"));
                 save.setEnabled(!busy && selected);
                 selector.setEnabled(!busy && selected);
                 undo.setEnabled(!busy && previewing); quickSave.setEnabled(!busy && selected);
@@ -249,7 +252,7 @@ final class AdBlockPanels {
                 String name = state.optString("state");
                 if ("cancelled".equals(name)) { dialog.dismiss(); return; }
                 if ("saved".equals(name)) {
-                    ui.toast(activity, "已保存到自定义规则，正在加载新规则"); dialog.dismiss(); return;
+                    ui.toast(activity, Vi.t("已保存到自定义规则，正在加载新规则")); dialog.dismiss(); return;
                 }
                 selected = "selected".equals(name) || "preview".equals(name) || "saving".equals(name);
                 previewing = "preview".equals(name) || "saving".equals(name);
@@ -263,16 +266,16 @@ final class AdBlockPanels {
                     lastSelector = value;
                 }
                 status.setText(state.has("error") ? pickerMessage(state.optString("error")) : switch (name) {
-                    case "selected" -> "已选中，可调整父级或编辑选择器";
-                    case "preview" -> "预览已应用 · 匹配 " + state.optInt("count") + " 个元素";
-                    case "saving" -> "正在保存规则…";
-                    default -> "点击网页元素选择隐藏区域";
+                    case "selected" -> Vi.t("已选中，可调整父级或编辑选择器");
+                    case "preview" -> Vi.t("预览已应用 · 匹配 ") + state.optInt("count") + Vi.t(" 个元素");
+                    case "saving" -> Vi.t("正在保存规则…");
+                    default -> Vi.t("点击网页元素选择隐藏区域");
                 });
-                caption.setText(state.has("error") ? "操作失败" : switch (name) {
-                    case "selected" -> "已选中";
-                    case "preview" -> "预览 · " + state.optInt("count") + " 项";
-                    case "saving" -> "正在保存";
-                    default -> "选择元素";
+                caption.setText(state.has("error") ? Vi.t("操作失败") : switch (name) {
+                    case "selected" -> Vi.t("已选中");
+                    case "preview" -> Vi.t("预览") + " · " + state.optInt("count") + Vi.t(" 项");
+                    case "saving" -> Vi.t("正在保存");
+                    default -> Vi.t("选择元素");
                 });
                 boolean newSelection = presentation.accept(name, state.optLong("selectionId", 0),
                         state.optDouble("anchorY", Double.NaN), state.has("error"));
@@ -283,7 +286,7 @@ final class AdBlockPanels {
                 if (!ui.current(activity, tab, url)) { dialog.dismiss(); return; }
                 boolean usesSelector = "preview".equals(operation) || "save".equals(operation);
                 if (usesSelector && edited && selector.getText().toString().trim().isEmpty()) {
-                    selector.setError("选择器不能为空"); status.setText("请输入 CSS 选择器，或点击重选");
+                    selector.setError(Vi.t("选择器不能为空")); status.setText(Vi.t("请输入 CSS 选择器，或点击重选"));
                     presentation.expanded = true; presentation(false); return;
                 }
                 String displayed = selector.getText().toString().trim();
@@ -303,7 +306,7 @@ final class AdBlockPanels {
                         Throwable reason = error;
                         while (reason.getCause() != null) reason = reason.getCause();
                         String message = pickerMessage(reason.getMessage());
-                        status.setText(message); caption.setText("操作失败"); presentation.expanded = true;
+                        status.setText(message); caption.setText(Vi.t("操作失败")); presentation.expanded = true;
                         ui.log.failure(ModuleLog.Source.ADBLOCK, "element_picker_" + operation,
                                 "手动选择元素失败", message, reason);
                     } else if (observed == notifications) {
@@ -349,20 +352,20 @@ final class AdBlockPanels {
     }
 
     static String pickerMessage(String message) {
-        if (message == null) return "元素操作失败，请重试";
-        if (message.contains("Empty selector")) return "选择器为空，请重新选择元素";
-        if (message.contains("Invalid selector")) return "CSS 选择器无效，请修改或重新选择元素";
-        if (message.contains("Selector is too long")) return "选择器过长，请选择更具体的元素";
-        if (message.contains("does not match any elements")) return "没有匹配的元素，请重新选择";
-        if (message.contains("would hide the document or picker")) return "不能隐藏整个页面，请选择更具体的元素";
-        if (message.contains("Select an element") || message.contains("Picker is not active")) return "请先点击网页选择一个元素";
-        if (message.contains("Could not build a bounded selector")) return "无法生成有效选择器，请选择其他元素";
-        if (message.contains("Preview was cancelled")) return "预览已取消，请重试";
-        if (message.contains("Document URL changed")) return "网页已变化，请重新选择元素";
+        if (message == null) return Vi.t("元素操作失败，请重试");
+        if (message.contains("Empty selector")) return Vi.t("选择器为空，请重新选择元素");
+        if (message.contains("Invalid selector")) return Vi.t("CSS 选择器无效，请修改或重新选择元素");
+        if (message.contains("Selector is too long")) return Vi.t("选择器过长，请选择更具体的元素");
+        if (message.contains("does not match any elements")) return Vi.t("没有匹配的元素，请重新选择");
+        if (message.contains("would hide the document or picker")) return Vi.t("不能隐藏整个页面，请选择更具体的元素");
+        if (message.contains("Select an element") || message.contains("Picker is not active")) return Vi.t("请先点击网页选择一个元素");
+        if (message.contains("Could not build a bounded selector")) return Vi.t("无法生成有效选择器，请选择其他元素");
+        if (message.contains("Preview was cancelled")) return Vi.t("预览已取消，请重试");
+        if (message.contains("Document URL changed")) return Vi.t("网页已变化，请重新选择元素");
         String firstLine = message.split("[\r\n]", 2)[0];
         if (firstLine.startsWith("当前页面") || firstLine.startsWith("元素") || firstLine.startsWith("Chrome 未提供")) {
-            return firstLine.substring(0, Math.min(80, firstLine.length()));
+            return Vi.t(firstLine.substring(0, Math.min(80, firstLine.length())));
         }
-        return "元素操作失败，请重试；详情见模块日志";
+        return Vi.t("元素操作失败，请重试；详情见模块日志");
     }
 }

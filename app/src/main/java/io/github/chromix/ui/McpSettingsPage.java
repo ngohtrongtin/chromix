@@ -3,6 +3,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.mcp.BrowserMcpBridge;
 import io.github.chromix.mcp.ScriptMcp;
 import io.github.chromix.host.HookStatus;
@@ -143,7 +146,7 @@ final class McpSettingsPage extends LinearLayout {
         badgeRow.addView(evalPill, evalPillLp);
 
         masterToggle = material.toggle(context);
-        masterToggle.setContentDescription("启用 MCP 服务");
+        masterToggle.setContentDescription(Vi.t("启用 MCP 服务"));
         masterToggle.setOnCheckedChangeListener((button, checked) -> {
             if (bindingMaster) return;
             try {
@@ -217,7 +220,7 @@ final class McpSettingsPage extends LinearLayout {
         connActions.addView(copyPrimaryBtn, new LayoutParams(-2, -2));
 
         Button rotateBtn = material.compactDangerButton(context);
-        rotateBtn.setText("重置令牌");
+        rotateBtn.setText(Vi.t("重置令牌"));
         rotateBtn.setOnClickListener(v -> confirmRotateToken());
         LayoutParams rotateLp = new LayoutParams(-2, -2);
         rotateLp.setMarginStart(dp(8));
@@ -232,7 +235,7 @@ final class McpSettingsPage extends LinearLayout {
 
         // Row 0: LAN
         lanToggle = material.toggle(context);
-        lanToggle.setContentDescription("允许局域网连接");
+        lanToggle.setContentDescription(Vi.t("允许局域网连接"));
         lanSub = label(context, "", 12, false, secondary(context));
         lanRow = buildSwitchRow(context, "允许局域网连接 (Wi-Fi)", lanSub, lanToggle, 0, 3);
         lanToggle.setOnCheckedChangeListener((v, checked) -> {
@@ -250,7 +253,7 @@ final class McpSettingsPage extends LinearLayout {
 
         // Row 1: Eval
         evalToggle = material.toggle(context);
-        evalToggle.setContentDescription("允许执行页面 JS");
+        evalToggle.setContentDescription(Vi.t("允许执行页面 JS"));
         evalSub = label(context, "", 12, false, secondary(context));
         evalRow = buildSwitchRow(context, "允许执行页面 JS（browser_eval）", evalSub, evalToggle, 1, 3);
         evalToggle.setOnCheckedChangeListener((v, checked) -> {
@@ -269,7 +272,7 @@ final class McpSettingsPage extends LinearLayout {
 
         // Row 2: Persist
         persistToggle = material.toggle(context);
-        persistToggle.setContentDescription("重启后保持开启与固定令牌");
+        persistToggle.setContentDescription(Vi.t("重启后保持开启与固定令牌"));
         persistSub = label(context, "", 12, false, secondary(context));
         LinearLayout persistRow = buildSwitchRow(context, "重启后保持开启与固定令牌", persistSub, persistToggle, 2, 3);
         persistToggle.setOnCheckedChangeListener((v, checked) -> {
@@ -289,7 +292,7 @@ final class McpSettingsPage extends LinearLayout {
         tabsHead.addView(tabsTitle, new LayoutParams(0, -2, 1));
 
         Button refreshTabsBtn = material.textButton(context);
-        refreshTabsBtn.setText("刷新");
+        refreshTabsBtn.setText(Vi.t("刷新"));
         refreshTabsBtn.setOnClickListener(v -> refresh());
         tabsHead.addView(refreshTabsBtn, new LayoutParams(-2, -2));
 
@@ -312,13 +315,13 @@ final class McpSettingsPage extends LinearLayout {
 
         if (openMcpLog != null) {
             Button openLogBtn = material.textButton(context);
-            openLogBtn.setText("模块日志");
+            openLogBtn.setText(Vi.t("模块日志"));
             openLogBtn.setOnClickListener(v -> openMcpLog.run());
             activityHead.addView(openLogBtn, new LayoutParams(-2, -2));
         }
 
         clearActivityBtn = material.textButton(context);
-        clearActivityBtn.setText("清空");
+        clearActivityBtn.setText(Vi.t("清空"));
         clearActivityBtn.setOnClickListener(v -> {
             mcp.clearActivity();
             refresh();
@@ -424,21 +427,21 @@ final class McpSettingsPage extends LinearLayout {
         }
         switch (connectMode) {
             case MODE_JSON -> {
-                connectionHint.setText("可直接粘贴到支持远程 HTTP MCP 的客户端配置中；屏幕已脱敏，复制时包含完整令牌。");
+                connectionHint.setText(Vi.t("可直接粘贴到支持远程 HTTP MCP 的客户端配置中；屏幕已脱敏，复制时包含完整令牌。"));
                 commandPreview.setText(mcp.httpConfigJsonPreview());
-                copyPrimaryBtn.setText("复制 MCP JSON");
+                copyPrimaryBtn.setText(Vi.t("复制 MCP JSON"));
             }
             case MODE_ADB -> {
-                connectionHint.setText("通过 USB / 无线 ADB 转发本机抽象套接字，无需开放局域网端口；复制时包含完整令牌。");
+                connectionHint.setText(Vi.t("通过 USB / 无线 ADB 转发本机抽象套接字，无需开放局域网端口；复制时包含完整令牌。"));
                 commandPreview.setText(mcp.connectionPreview());
-                copyPrimaryBtn.setText("复制 ADB 命令");
+                copyPrimaryBtn.setText(Vi.t("复制 ADB 命令"));
             }
             default -> {
                 connectionHint.setText(lanOn
                         ? "支持 Streamable HTTP (/mcp) 与 SSE (/sse)，当前为局域网明文 HTTP，仅限可信内网直连；屏幕已脱敏。"
                         : "支持 Streamable HTTP (/mcp) 与 SSE (/sse)，当前仅监听本机 127.0.0.1；屏幕已脱敏。");
                 commandPreview.setText(mcp.httpPreview());
-                copyPrimaryBtn.setText("复制 HTTP 地址");
+                copyPrimaryBtn.setText(Vi.t("复制 HTTP 地址"));
             }
         }
     }
@@ -651,12 +654,12 @@ final class McpSettingsPage extends LinearLayout {
         LinearLayout actions = rowLayout(ctx);
         actions.setGravity(Gravity.END);
         Button closeBtn = material.compactNeutralButton(ctx);
-        closeBtn.setText("关闭");
+        closeBtn.setText(Vi.t("关闭"));
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         actions.addView(closeBtn, new LayoutParams(-2, -2));
 
         Button copyBtn = material.compactPrimaryButton(ctx);
-        copyBtn.setText("复制详情");
+        copyBtn.setText(Vi.t("复制详情"));
         copyBtn.setOnClickListener(v -> {
             String full = entry.tool() + " (" + (entry.ok() ? "OK" : "ERROR") + ", " + entry.durationMs() + "ms)\n" + detailText;
             copyToClipboard("MCP 调用详情", full, "调用详情已复制");
@@ -677,19 +680,19 @@ final class McpSettingsPage extends LinearLayout {
         LinearLayout box = NativeUi.dialogContainer(ctx);
         box.addView(NativeUi.dialogHeroIcon(ctx, "更新",
                 NativeUi.errorContainer(ctx), NativeUi.onErrorContainer(ctx)));
-        box.addView(NativeUi.dialogTitle(ctx, "重置 MCP 访问令牌？", true), new LayoutParams(-1, -2));
-        box.addView(NativeUi.dialogBody(ctx, "重置后会立刻生成新令牌，当前已连接的 AI 客户端需要更新配置才能继续连接。", true), topMargin(12));
+        box.addView(NativeUi.dialogTitle(ctx, Vi.t("重置 MCP 访问令牌？"), true), new LayoutParams(-1, -2));
+        box.addView(NativeUi.dialogBody(ctx, Vi.t("重置后会立刻生成新令牌，当前已连接的 AI 客户端需要更新配置才能继续连接。"), true), topMargin(12));
 
         LinearLayout actions = rowLayout(ctx);
         actions.setGravity(Gravity.END);
 
         Button cancelBtn = material.tonalButton(ctx);
-        cancelBtn.setText("取消");
+        cancelBtn.setText(Vi.t("取消"));
         cancelBtn.setOnClickListener(v -> dialog.dismiss());
         actions.addView(cancelBtn, new LayoutParams(-2, -2));
 
         Button confirmBtn = material.dangerButton(ctx);
-        confirmBtn.setText("确认重置");
+        confirmBtn.setText(Vi.t("确认重置"));
         confirmBtn.setOnClickListener(v -> {
             dialog.dismiss();
             try {

@@ -2,6 +2,9 @@ package io.github.chromix;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.ui.AboutPage;
 import io.github.chromix.ui.NativeUi;
 import io.github.chromix.core.ChromixPolicy;
@@ -341,7 +344,7 @@ public final class MainActivity extends Activity {
                 XposedService service = app.framework;
                 if (service == null || !requestChromeScope(service)) {
                     NativeUi.snackbar(openChromeBtn,
-                            "请在 LSPosed 管理器中为 chromix 勾选 Chrome 作用域", null, null);
+                            Vi.t("请在 LSPosed 管理器中为 chromix 勾选 Chrome 作用域"), null, null);
                 }
             }
             case NONE -> { }
@@ -354,7 +357,7 @@ public final class MainActivity extends Activity {
                     new XposedService.OnScopeEventListener() {
                         @Override public void onScopeRequestApproved(List<String> approved) {
                             runOnUiThread(() -> {
-                                NativeUi.snackbar(openChromeBtn, "已授权 Chrome 作用域", null, null);
+                                NativeUi.snackbar(openChromeBtn, Vi.t("已授权 Chrome 作用域"), null, null);
                                 refresh();
                             });
                         }
@@ -368,7 +371,7 @@ public final class MainActivity extends Activity {
                             });
                         }
                     });
-            NativeUi.snackbar(openChromeBtn, "已在 LSPosed 发起 Chrome 作用域授权请求", null, null);
+            NativeUi.snackbar(openChromeBtn, Vi.t("已在 LSPosed 发起 Chrome 作用域授权请求"), null, null);
             return true;
         } catch (RuntimeException failure) {
             return false;
@@ -378,13 +381,13 @@ public final class MainActivity extends Activity {
     private void openChrome() {
         Intent launch = getPackageManager().getLaunchIntentForPackage(ChromixPolicy.PACKAGE);
         if (launch == null) {
-            NativeUi.snackbar(openChromeBtn, "未找到 Chrome 启动入口", null, null);
+            NativeUi.snackbar(openChromeBtn, Vi.t("未找到 Chrome 启动入口"), null, null);
             return;
         }
         try {
             startActivity(launch);
         } catch (RuntimeException failure) {
-            NativeUi.snackbar(openChromeBtn, "无法打开 Chrome", null, null);
+            NativeUi.snackbar(openChromeBtn, Vi.t("无法打开 Chrome"), null, null);
         }
     }
 

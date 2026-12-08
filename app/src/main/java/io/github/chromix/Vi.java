@@ -2,6 +2,8 @@ package io.github.chromix;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Vietnamese text for the personal i18n-vi build. Keys are original Chinese UI strings. */
 public final class Vi {
@@ -131,6 +133,8 @@ public final class Vi {
         TRANSLATIONS.put("已收起", "Đã thu gọn");
         TRANSLATIONS.put("已选中", "Đã chọn");
         TRANSLATIONS.put("广告拦截", "Chặn quảng cáo");
+        TRANSLATIONS.put("匹配", "Khớp");
+        TRANSLATIONS.put("已拦截", "Đã chặn");
         TRANSLATIONS.put("开放源代码许可", "Giấy phép mã nguồn mở");
         TRANSLATIONS.put("当前脚本修改尚未保存，关闭后将丢失本次更改。", "Script hiện tại chưa được lưu; đóng sẽ mất các thay đổi trong lần này.");
         TRANSLATIONS.put("待重启", "Chờ khởi động lại");
@@ -199,12 +203,166 @@ public final class Vi {
         TRANSLATIONS.put("允许可接受广告", "Cho phép quảng cáo chấp nhận được");
         TRANSLATIONS.put("加载 Acceptable Ads exception list；默认关闭", "Tải danh sách ngoại lệ Acceptable Ads; mặc định tắt");
         TRANSLATIONS.put("每个网站的 shield 可在当前页开关；自定义 rule 与 site exceptions 不丢失", "Shield của từng trang có thể bật/tắt ở trang hiện tại; custom rule và site exceptions không bị mất");
+        TRANSLATIONS.put("下载器没有可用的打开入口，显示 Chrome 下载内容", "Trình tải xuống không có cổng mở nào khả dụng, hiển thị nội dung tải xuống của Chrome");
+        TRANSLATIONS.put("仅清空请求", "Chỉ xóa yêu cầu");
+        TRANSLATIONS.put("从 URL 导入", "Nhập từ URL");
+        TRANSLATIONS.put("保存修改", "Lưu thay đổi");
+        TRANSLATIONS.put("允许 GM_cookie 访问 HttpOnly Cookie", "Cho phép GM_cookie truy cập Cookie HttpOnly");
+        TRANSLATIONS.put("允许局域网连接", "Cho phép kết nối LAN");
+        TRANSLATIONS.put("允许执行页面 JS", "Cho phép chạy JS trên trang");
+        TRANSLATIONS.put("允许此脚本访问 HttpOnly Cookie", "Cho phép script này truy cập Cookie HttpOnly");
+        TRANSLATIONS.put("删除所选", "Xóa mục đã chọn");
+        TRANSLATIONS.put("删除所选 ", "Xóa mục đã chọn");
+        TRANSLATIONS.put("刷新", "Làm mới");
+        TRANSLATIONS.put("刷新页面后生效；已运行脚本需刷新停止", "Có hiệu lực sau khi tải lại trang; cần tải lại để dừng các script đang chạy");
+        TRANSLATIONS.put("剪贴板为空", "Bảng nhớ tạm trống");
+        TRANSLATIONS.put("加载更多日志", "Tải thêm nhật ký");
+        TRANSLATIONS.put("匹配的网页将跳过运行此脚本，保存后刷新网页生效", "Các trang web khớp sẽ bỏ qua việc chạy script này. Sau khi lưu, hãy tải lại trang web để có hiệu lực.");
+        TRANSLATIONS.put("原因：回调发生在主线程，请重启 Chrome 生效", "Lý do: Gọi lại xảy ra trong luồng chính, vui lòng khởi động lại Chrome để có hiệu lực");
+        TRANSLATIONS.put("原因：模块正忙或停留在设置页，请重启 Chrome 生效", "Lý do: Mô-đun đang bận hoặc đang ở trang cài đặt, vui lòng khởi động lại Chrome để áp dụng");
+        TRANSLATIONS.put("可仅清空网络请求记录以保留错误与脚本输出，或清空全部日志。", "Bạn có thể chỉ xóa các bản ghi yêu cầu mạng để giữ lại các lỗi và đầu ra của script, hoặc xóa toàn bộ nhật ký.");
+        TRANSLATIONS.put("可直接粘贴到支持远程 HTTP MCP 的客户端配置中；屏幕已脱敏，复制时包含完整令牌。", "Có thể dán trực tiếp vào cấu hình máy khách hỗ trợ MCP HTTP từ xa; màn hình đã được ẩn thông tin nhạy cảm, khi sao chép sẽ bao gồm mã thông báo đầy đủ.");
+        TRANSLATIONS.put("向下拖动关闭", "Kéo xuống để đóng");
+        TRANSLATIONS.put("启用 MCP 服务", "Bật dịch vụ MCP");
+        TRANSLATIONS.put("启用此订阅", "Bật nguồn đăng ký này");
+        TRANSLATIONS.put("命令未执行：页面已变化、脚本已停用或回调异常", "Lệnh không được thực thi: Trang đã thay đổi, script đã bị vô hiệu hóa hoặc xảy ra ngoại lệ khi gọi lại");
+        TRANSLATIONS.put("复制 ADB 命令", "Sao chép lệnh ADB");
+        TRANSLATIONS.put("复制 HTTP 地址", "Sao chép địa chỉ HTTP");
+        TRANSLATIONS.put("复制 MCP JSON", "Sao chép MCP JSON");
+        TRANSLATIONS.put("复制报告", "Sao chép báo cáo");
+        TRANSLATIONS.put("复制详情", "Sao chép thông tin chi tiết");
+        TRANSLATIONS.put("导出", "Xuất");
+        TRANSLATIONS.put("导出 .log 诊断日志", "Xuất nhật ký chẩn đoán .log");
+        TRANSLATIONS.put("导出备份", "Xuất bản sao lưu");
+        TRANSLATIONS.put("已保存到自定义规则，正在加载新规则", "Đã lưu vào quy tắc tùy chỉnh, đang tải quy tắc mới");
+        TRANSLATIONS.put("已保存，刷新网页后生效", "Đã lưu, sẽ có hiệu lực sau khi tải lại trang web");
+        TRANSLATIONS.put("已删除订阅", "Đã xóa đăng ký");
+        TRANSLATIONS.put("已删除，", "Đã xóa, ");
+        TRANSLATIONS.put("已在 LSPosed 发起 Chrome 作用域授权请求", "Đã gửi yêu cầu cấp quyền phạm vi Chrome trong LSPosed");
+        TRANSLATIONS.put("已导出", "Đã xuất");
+        TRANSLATIONS.put("已授权 Chrome 作用域", "Phạm vi Chrome đã được cấp quyền");
+        TRANSLATIONS.put("已清空全部日志", "Đã xóa tất cả nhật ký");
+        TRANSLATIONS.put("已清空网络请求记录", "Đã xóa lịch sử yêu cầu mạng");
+        TRANSLATIONS.put("已选 ", "Đã chọn ");
+        TRANSLATIONS.put("广告拦截设置", "Cài đặt chặn quảng cáo");
+        TRANSLATIONS.put("当前没有失败项", "Hiện tại không có mục thất bại");
+        TRANSLATIONS.put("当前网址过长或格式特殊，请填写需要排除的路径", "URL hiện tại quá dài hoặc có định dạng đặc biệt, vui lòng điền đường dẫn cần loại trừ");
+        TRANSLATIONS.put("当前页面暂无拦截记录", "Trang hiện tại chưa có bản ghi chặn");
+        TRANSLATIONS.put("录制网络请求", "Ghi lại yêu cầu mạng");
+        TRANSLATIONS.put("恢复", "Khôi phục");
+        TRANSLATIONS.put("恢复备份", "Khôi phục bản sao lưu");
+        TRANSLATIONS.put("恢复数据备份", "Khôi phục bản sao lưu dữ liệu");
+        TRANSLATIONS.put("手动标记元素", "Đánh dấu phần tử thủ công");
+        TRANSLATIONS.put("拖动移动，点击展开或收起元素选择器", "Kéo để di chuyển, nhấp để mở rộng hoặc thu gọn bộ chọn phần tử");
+        TRANSLATIONS.put("拦截记录", "Bản ghi chặn");
+        TRANSLATIONS.put("按来源筛选", "Lọc theo nguồn");
+        TRANSLATIONS.put("按来源筛选日志", "Lọc nhật ký theo nguồn");
+        TRANSLATIONS.put("搜索标题、网址、规则、脚本名或详情", "Tìm kiếm tiêu đề, URL, quy tắc, tên script hoặc chi tiết");
+        TRANSLATIONS.put("搜索网址、类型或命中规则", "Tìm kiếm URL, loại hoặc quy tắc trúng");
+        TRANSLATIONS.put("操作失败", "Thao tác thất bại");
+        TRANSLATIONS.put("无法打开 Chrome", "Không thể mở Chrome");
+        TRANSLATIONS.put("无法打开下载器，继续使用 Chrome 下载", "Không mở được trình tải xuống; dùng Chrome để tải");
+        TRANSLATIONS.put("暂无站点例外", "Chưa có trang web ngoại lệ");
+        TRANSLATIONS.put("暂无自定义规则", "Chưa có quy tắc tùy chỉnh");
+        TRANSLATIONS.put("未找到 Chrome 启动入口", "Không tìm thấy cổng khởi chạy Chrome");
+        TRANSLATIONS.put("正在下载更新…", "Đang tải xuống bản cập nhật…");
+        TRANSLATIONS.put("正在下载脚本…", "Đang tải xuống script…");
+        TRANSLATIONS.put("正在准备备份…", "Đang chuẩn bị sao lưu…");
+        TRANSLATIONS.put("测试报告已复制", "Báo cáo kiểm tra đã được sao chép");
+        TRANSLATIONS.put("系统下载任务创建失败", "Không tạo được tác vụ tải hệ thống");
+        TRANSLATIONS.put("系统下载任务创建失败，继续使用 Chrome 下载", "Không tạo được tác vụ tải hệ thống; dùng Chrome để tải");
+        TRANSLATIONS.put("系统下载器不可用，继续使用 Chrome 下载", "Trình tải hệ thống không khả dụng; dùng Chrome để tải");
+        TRANSLATIONS.put("重启后保持开启与固定令牌", "Giữ bật và token cố định sau khi khởi động lại");
+        TRANSLATIONS.put("今天", "Hôm nay");
+        TRANSLATIONS.put("全部来源", "Tất cả nguồn");
+        TRANSLATIONS.put("命中规则", "Quy tắc khớp");
+        TRANSLATIONS.put("日志", "nhật ký");
+        TRANSLATIONS.put("昨天", "Hôm qua");
+        TRANSLATIONS.put("暂无", "Chưa có");
+        TRANSLATIONS.put("暂无模块日志", "Chưa có nhật ký mô-đun");
+        TRANSLATIONS.put("未提供", "Không được cung cấp");
+        TRANSLATIONS.put("未能定位", "Không thể xác định");
+        TRANSLATIONS.put("来源", "Nguồn");
+        TRANSLATIONS.put("没有匹配的日志", "Không có nhật ký khớp");
+        TRANSLATIONS.put("添加脚本", "Thêm script");
+        TRANSLATIONS.put("清空", "Xóa");
+        TRANSLATIONS.put("清空全部", "Xóa tất cả");
+        TRANSLATIONS.put("清空日志", "Xóa nhật ký");
+        TRANSLATIONS.put("用户脚本界面打开失败，请检查模块日志", "Không mở được giao diện script; hãy kiểm tra nhật ký mô-đun");
+        TRANSLATIONS.put("确认重置", "Xác nhận đặt lại");
+        TRANSLATIONS.put("立即更新", "Cập nhật ngay");
+        TRANSLATIONS.put("第", "số");
+        TRANSLATIONS.put("管理用户脚本", "Quản lý script người dùng");
+        TRANSLATIONS.put("粘贴完整 .user.js 源码（含元数据块）", "Dán toàn bộ source .user.js, kể cả khối metadata");
+        TRANSLATIONS.put("编辑器通道已断开且脚本过大，请复制源码后重新打开", "Kênh trình soạn thảo đã ngắt và script quá lớn; hãy copy source rồi mở lại");
+        TRANSLATIONS.put("网络请求", "Yêu cầu mạng");
+        TRANSLATIONS.put("脚本输出", "Đầu ra script");
+        TRANSLATIONS.put("自动刷新未就绪，请手动刷新页面", "Tự động làm mới chưa sẵn sàng; hãy làm mới trang");
+        TRANSLATIONS.put("自定义规则", "Quy tắc tùy chỉnh");
+        TRANSLATIONS.put("覆盖更新：将替换脚本源码，保留已保存的脚本数据、启用状态和网站规则。", "Cập nhật ghi đè: thay source script, giữ dữ liệu đã lưu, trạng thái bật và quy tắc trang web.");
+        TRANSLATIONS.put("警告", "Cảnh báo");
+        TRANSLATIONS.put("订阅来源", "Nguồn đăng ký");
+        TRANSLATIONS.put("设置保存失败", "Không lưu được cài đặt");
+        TRANSLATIONS.put("请先启用至少一个订阅后再更新", "Hãy bật ít nhất một nguồn đăng ký trước khi cập nhật");
+        TRANSLATIONS.put("请在 LSPosed 管理器中为 chromix 勾选 Chrome 作用域", "Hãy chọn phạm vi Chrome cho chromix trong trình quản lý LSPosed");
+        TRANSLATIONS.put("请手动刷新当前页面", "Hãy làm mới trang hiện tại");
+        TRANSLATIONS.put("请至少勾选一项导出内容", "Hãy chọn ít nhất một nội dung để xuất");
+        TRANSLATIONS.put("请输入", "Hãy nhập");
+        TRANSLATIONS.put("请输入 CSS 选择器，或点击重选", "Hãy nhập CSS selector hoặc bấm chọn lại");
+        TRANSLATIONS.put("较早", "Trước đó");
+        TRANSLATIONS.put("输入用户脚本的在线直链，下载并预览后再安装", "Nhập link trực tiếp của script online; tải và xem trước rồi cài đặt");
+        TRANSLATIONS.put("选择", "Chọn");
+        TRANSLATIONS.put("选择器不能为空", "Selector không được để trống");
+        TRANSLATIONS.put("选择新建或导入用户脚本的方式", "Chọn cách tạo mới hoặc import script người dùng");
+        TRANSLATIONS.put("通过 USB / 无线 ADB 转发本机抽象套接字，无需开放局域网端口；复制时包含完整令牌。", "Chuyển tiếp socket cục bộ qua USB / ADB không dây; không cần mở port LAN; bản copy bao gồm token đầy đủ.");
+        TRANSLATIONS.put("重新检查", "Kiểm tra lại");
+        TRANSLATIONS.put("重置 MCP 访问令牌？", "Đặt lại token truy cập MCP?");
+        TRANSLATIONS.put("重置令牌", "Đặt lại token");
+        TRANSLATIONS.put("重置后会立刻生成新令牌，当前已连接的 AI 客户端需要更新配置才能继续连接。", "Sau khi đặt lại, token mới được tạo ngay; các AI client đang kết nối cần cập nhật cấu hình để tiếp tục.");
+        TRANSLATIONS.put("错误", "Lỗi");
     }
 
-    /** Return the Vietnamese translation when known; otherwise preserve the original text. */
+    private record PatternRule(Pattern pattern, String replacement) { }
+
+    /** Rendered forms produced by concatenated Chinese UI + runtime values. */
+    private static final PatternRule[] PATTERNS = {
+            new PatternRule(Pattern.compile("^匹配 (\\d+)$"), "Khớp $1"),
+            new PatternRule(Pattern.compile("^匹配 (\\d+) · 当前页面已启用$"), "Khớp $1 · Trang hiện tại đã bật"),
+            new PatternRule(Pattern.compile("^已拦截 (\\d+)$"), "Đã chặn $1"),
+            new PatternRule(Pattern.compile("^已拦截 (\\d+) · (.*)$"), "Đã chặn $1 · $2"),
+            new PatternRule(Pattern.compile("^已选 (\\d+) / (\\d+)(.*)$"), "Đã chọn $1 / $2$3"),
+            new PatternRule(Pattern.compile("^已选 (\\d+) / (\\d+)$"), "Đã chọn $1 / $2"),
+            new PatternRule(Pattern.compile("^删除所选 (\\d+)(.*)$"), "Xóa $1 đã chọn$2"),
+            new PatternRule(Pattern.compile("^共 (\\d+) 行$"), "Tổng $1 dòng"),
+            new PatternRule(Pattern.compile("^(.*) 行 · (.*)$"), "$1 dòng · $2"),
+            new PatternRule(Pattern.compile("^(.*) 字符$"), "$1 ký tự"),
+            new PatternRule(Pattern.compile("^操作失败：(.*)$"), "Thao tác thất bại: $1"),
+            new PatternRule(Pattern.compile("^页面打开失败：(.*)$"), "Không mở được trang: $1"),
+            new PatternRule(Pattern.compile("^读取脚本失败：(.*)$"), "Không đọc được script: $1"),
+            new PatternRule(Pattern.compile("^元数据校验：(.*)$"), "Kiểm tra metadata: $1"),
+            new PatternRule(Pattern.compile("^提示：暂不支持 (.*)$"), "Gợi ý: Chưa hỗ trợ $1"),
+            new PatternRule(Pattern.compile("^无法打开链接：(.*)$"), "Không mở được liên kết: $1"),
+            new PatternRule(Pattern.compile("^查看项目主页：(.*)$"), "Xem trang chủ dự án: $1"),
+            new PatternRule(Pattern.compile("^更新于 (.*)$"), "Cập nhật $1"),
+            new PatternRule(Pattern.compile("^本地源码更新时间：(.*)$"), "Thời điểm cập nhật mã nguồn cục bộ: $1"),
+    };
+
+    /** Return Vietnamese for known original or rendered Chinese; preserve unknown/user content. */
     public static String t(String value) {
         if (value == null) return null;
-        return TRANSLATIONS.getOrDefault(value, value);
+        String direct = TRANSLATIONS.get(value);
+        if (direct != null) return direct;
+        for (PatternRule rule : PATTERNS) {
+            Matcher matcher = rule.pattern().matcher(value);
+            if (matcher.matches()) return matcher.replaceFirst(rule.replacement());
+        }
+        return value;
+    }
+
+    /** Format a Vietnamese/original key with runtime values after translating the pattern. */
+    public static String tf(String value, Object... args) {
+        if (value == null) return null;
+        return java.text.MessageFormat.format(t(value), args);
     }
 
     private Vi() { }

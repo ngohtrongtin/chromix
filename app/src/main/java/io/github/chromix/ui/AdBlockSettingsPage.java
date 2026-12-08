@@ -3,6 +3,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.BuildConfig;
 import io.github.chromix.script.ScriptSelfTest;
 import io.github.chromix.adblock.AdBlockSelfTest;
@@ -127,7 +130,7 @@ final class AdBlockSettingsPage {
             if (scriptSelfTest.busyForReload() || ui.adblock.preparing()) {
                 throw new IllegalStateException("请等待用户脚本测试或订阅更新结束");
             }
-            if (!test.retryFailed(activity)) ui.toast(activity, "当前没有失败项");
+            if (!test.retryFailed(activity)) ui.toast(activity, Vi.t("当前没有失败项"));
         });
         prefs.row(prefs.screen, "停止测试", "保留已完成结果并清理临时数据", test::cancel);
         prefs.row(prefs.screen, "复制完整报告", "包含环境头、原生桥接状态、逐项耗时与结果",
