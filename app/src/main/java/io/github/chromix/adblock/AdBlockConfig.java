@@ -112,7 +112,7 @@ public final class AdBlockConfig {
     public static AdBlockConfig parseForBackup(JSONObject object) throws JSONException { return new AdBlockConfig(object, true); }
 
     public static AdBlockConfig defaults() throws JSONException {
-        return parse(new JSONObject().put("version", 1).put("enabled", false)
+        return parse(new JSONObject().put("version", 1).put("enabled", true)
                 .put("subscriptions", AdBlockPresets.defaultSubscriptions())
                 .put("customRules", "").put("disabledSites", new JSONArray()));
     }

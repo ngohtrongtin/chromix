@@ -193,6 +193,12 @@ public final class Vi {
         TRANSLATIONS.put("重做", "Làm lại");
         TRANSLATIONS.put("隐藏桌面图标", "Ẩn biểu tượng trên màn hình");
         TRANSLATIONS.put("页面打开失败：", "Không mở được trang:");
+        TRANSLATIONS.put("CocCoc-lite", "Chế độ CocCoc-lite");
+        TRANSLATIONS.put("启用 CocCoc-style 模式", "Bật chế độ kiểu CocCoc");
+        TRANSLATIONS.put("一键启用推荐规则、Vietnamese filters 与 tracking protection", "Bật các rule đề xuất, filter tiếng Việt và bảo vệ tracking bằng một chạm");
+        TRANSLATIONS.put("允许可接受广告", "Cho phép quảng cáo chấp nhận được");
+        TRANSLATIONS.put("加载 Acceptable Ads exception list；默认关闭", "Tải danh sách ngoại lệ Acceptable Ads; mặc định tắt");
+        TRANSLATIONS.put("每个网站的 shield 可在当前页开关；自定义 rule 与 site exceptions 不丢失", "Shield của từng trang có thể bật/tắt ở trang hiện tại; custom rule và site exceptions không bị mất");
     }
 
     /** Return the Vietnamese translation when known; otherwise preserve the original text. */

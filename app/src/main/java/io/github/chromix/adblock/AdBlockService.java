@@ -187,6 +187,46 @@ public final class AdBlockService {
         store.updateAdBlockField(field, value, expected, () -> true);
         reload(false);
     }
+    /** Apply CocCoc-lite recommendations while preserving custom sources, rules, and site exceptions. */
+    public void enableCocCocMode() throws Exception {
+        JSONArray sources = config().getJSONArray("subscriptions");
+        AdBlockPresets.enableCocCocMode(sources);
+        save("subscriptions", sources);
+        save("enabled", true);
+    }
+
+    /** Acceptable Ads is an explicit exception list; it does not weaken tracking/malicious protections. */
+    public void setAcceptableAds(boolean enabled) throws Exception {
+        JSONArray sources = config().getJSONArray("subscriptions");
+        AdBlockPresets.setSubscriptionEnabled(sources, AdBlockPresets.ACCEPTABLE_ADS_URL, enabled);
+        if (enabled && !hasSubscription(sources, AdBlockPresets.ACCEPTABLE_ADS_URL)) {
+            // setSubscriptionEnabled adds known presets; this branch is defensive for older configs.
+            throw new IllegalStateException("Acceptable Ads preset is unavailable");
+        }
+        save("subscriptions", sources);
+    }
+
+    public boolean acceptableAds() {
+        try {
+            JSONArray sources = config().getJSONArray("subscriptions");
+            for (int i = 0; i < sources.length(); i++) {
+                JSONObject source = sources.optJSONObject(i);
+                if (source != null && AdBlockPresets.ACCEPTABLE_ADS_URL.equals(source.optString("url"))) {
+                    return source.optBoolean("enabled");
+                }
+            }
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private static boolean hasSubscription(JSONArray sources, String url) {
+        for (int i = 0; i < sources.length(); i++) {
+            JSONObject source = sources.optJSONObject(i);
+            if (source != null && url.equals(source.optString("url"))) return true;
+        }
+        return false;
+    }
+
     public void reload(boolean force) {
         if (closed) return;
         try {
