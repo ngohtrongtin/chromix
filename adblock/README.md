@@ -106,7 +106,7 @@ engine.configure(prepared.config);
 
 存储契约：`get(key)` 返回对象/undefined，`set(key, value)` 必须原子提交且成功后才 resolve，失败保留旧对象。当前键为 `chrome-adblock-subscriptions-v1`；每个存储空间只由一个 manager 写入。实现保存事务时禁止把订阅下载正文塞进现有 2 MiB 的 `AdBlockConfig` 字段，应另建广告缓存存储。Android 接入保持 `ScriptStore` 备份格式不变，另用 SQLite 保存可重建订阅缓存。
 
-每个订阅最多 64 个文件（含根文件）、8 层 include；全部缓存最多 512 个文件。父列表 304 仍逐个更新活动子列表；同一批共享文件只下载一次。停用不下载，删除后回收没有其他订阅引用的缓存。下载每份上限 8 MiB，全部缓存合计 64 MiB（均为 UTF-8 正文字节，不代表总 JS 堆上限）；单次默认 15 秒，含正文读取；最多 5 次重定向，拒绝 HTTPS 降级。下载使用 UTF-8 严格解码并剥离 BOM，拒绝空响应和 HTML 错误页，不携带浏览器 Cookie。304 必须对应已缓存的最终 URL 和验证信息；跨地址不转发缓存验证头。`fetcher` 应支持 manual redirect、AbortSignal、Headers 和可取消的 ReadableStream。
+每个订阅最多 64 个文件（含根文件）、8 层 include；全部缓存最多 512 个文件。父列表 304 仍逐个更新活动子列表；同一批共享文件只下载一次。停用不下载，删除后回收没有其他订阅引用的缓存。下载每份上限 32 MiB，全部缓存合计 128 MiB（均为 UTF-8 正文字节，不代表总 JS 堆上限）；单次默认 15 秒，含正文读取；最多 5 次重定向，拒绝 HTTPS 降级。下载使用 UTF-8 严格解码并剥离 BOM，拒绝空响应和 HTML 错误页，不携带浏览器 Cookie。304 必须对应已缓存的最终 URL 和验证信息；跨地址不转发缓存验证头。`fetcher` 应支持 manual redirect、AbortSignal、Headers 和可取消的 ReadableStream。
 
 编译产物序列化包含核心版本、原文、编译结果及摘要。0.4.65 格式为 `7`，旧格式拒绝加载，需从规则原文重建；用户配置仍为版本 `1`。`restoreBundle` 校验后重新编译比对，禁止把外部提供的编译指令直接加载到 uBO；目前这是可校验缓存格式，**尚未实现跳过编译的快速启动快照**。内存存储不会跨进程持久化。
 

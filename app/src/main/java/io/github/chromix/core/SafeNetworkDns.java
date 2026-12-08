@@ -120,7 +120,6 @@ public final class SafeNetworkDns implements Dns {
         if (b0 == 172 && b1 >= 16 && b1 <= 31) return true;     // RFC 1918
         if (b0 == 192 && b1 == 0 && b2 == 0) return true;       // 192.0.0.0/24
         if (b0 == 192 && b1 == 168) return true;                // RFC 1918
-        if (b0 == 198 && (b1 == 18 || b1 == 19)) return true;   // Benchmarking 198.18.0.0/15
         return b0 >= 224;                                       // Multicast & reserved
     }
 

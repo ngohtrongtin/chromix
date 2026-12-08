@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 export const UBO_REVISION = '5934db2a0437a50182c4a8f3da2e0941cf806253';
 export const FORMAT_VERSION = 7;
-export const LIMITS = Object.freeze({ listBytes: 16 * 1024 * 1024, totalBytes: 64 * 1024 * 1024,
+export const LIMITS = Object.freeze({ listBytes: 32 * 1024 * 1024, totalBytes: 128 * 1024 * 1024,
     customBytes: 1024 * 1024, subscriptions: 100, sites: 1000, lineLength: 65536 });
 export const byteLength = text => new TextEncoder().encode(text).byteLength;
 

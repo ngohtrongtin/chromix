@@ -529,7 +529,7 @@ export async function serializeBundle(bundle) {
 }
 
 export async function restoreBundle(serialized) {
-    if (typeof serialized !== 'string' || byteLength(serialized) > LIMITS.totalBytes * 6) throw new RangeError('Cache too large');
+    if (typeof serialized !== 'string' || byteLength(serialized) > 384 * 1024 * 1024) throw new RangeError('Cache too large');
     const data = JSON.parse(serialized);
     if (data.format !== FORMAT_VERSION || data.revision !== UBO_REVISION || typeof data.payload !== 'string' ||
         await sha256(data.payload) !== data.digest) throw new Error('Incompatible or corrupt rule cache');

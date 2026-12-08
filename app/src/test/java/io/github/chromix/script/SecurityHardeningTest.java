@@ -17,6 +17,15 @@ import java.util.Map;
 import static org.junit.Assert.*;
 
 public final class SecurityHardeningTest {
+    @Test public void safeDnsAcceptsIpv4FakeIpPool() throws Exception {
+        List<InetAddress> pool = List.of(InetAddress.getByName("198.18.0.1"), InetAddress.getByName("198.19.255.254"));
+        for (boolean allowDirect : List.of(false, true)) {
+            assertEquals(pool, SafeNetworkDns.filterAddresses("filters.example", pool, allowDirect));
+            assertThrows(UnknownHostException.class, () -> SafeNetworkDns.filterAddresses(
+                    "filters.example", List.of(pool.get(0), InetAddress.getByName("127.0.0.1")), allowDirect));
+        }
+    }
+
     @Test public void safeDnsBlocksPrivateLoopbackMetadataAndRebinding() throws Exception {
         InetAddress loopback = InetAddress.getByName("127.0.0.1");
         InetAddress rfc1918 = InetAddress.getByName("192.168.1.1");

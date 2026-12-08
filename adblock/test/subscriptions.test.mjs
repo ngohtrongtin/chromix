@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { downloadList, MemoryStore, SubscriptionManager } from '../core/index.js';
+import { compileLists, downloadList, MemoryStore, SubscriptionManager } from '../core/index.js';
 
 const listURL = 'https://lists.test/easy.txt';
 const config = (extra = {}) => ({ version: 1, enabled: true, subscriptions: [{ url: listURL, title: 'Test', enabled: true }],
@@ -32,6 +32,30 @@ test('transport rejects HTML, invalid UTF-8, oversize, downgrade and orphan 304'
     await assert.rejects(downloadList(listURL, { maxBytes: 4, fetcher: async () => reply('12345') }), /size/);
     await assert.rejects(downloadList(listURL, { fetcher: async () => new Response(null, { status: 302, headers: { location: 'http://lists.test/a' } }) }), /downgrade/);
     await assert.rejects(downloadList(listURL, { fetcher: async () => new Response(null, { status: 304 }) }), /304/);
+});
+
+test('32 MiB subscription downloads, compiles and restores from cache', async () => {
+    const limit = 32 * 1024 * 1024;
+    const rule = '||ads.test^';
+    const comment = '!'.padEnd(8191, 'x') + '\n';
+    const text = comment.repeat(limit / comment.length - 1) + comment.slice(0, -rule.length - 1) + '\n' + rule;
+    assert.equal(Buffer.byteLength(text), limit);
+    const store = new MemoryStore();
+    const manager = new SubscriptionManager({ store, fetcher: async () => reply(text) });
+    await manager.refresh(config());
+    const { bundle } = await new SubscriptionManager({ store }).restore();
+    assert.equal(bundle.sources[0].networkRules, 1);
+    assert.equal(Buffer.byteLength(bundle.sources[0].text), limit);
+});
+
+test('one byte over 32 MiB fails header, streamed body and compiler checks', async () => {
+    const bytes = 32 * 1024 * 1024 + 1;
+    await assert.rejects(downloadList(listURL, {
+        fetcher: async () => reply('small', { 'content-length': String(bytes) }),
+    }), /oversized/);
+    const text = 'x'.repeat(bytes);
+    await assert.rejects(downloadList(listURL, { fetcher: async () => reply(text) }), /exceeds size limit/);
+    assert.throws(() => compileLists([{ id: listURL, text }]), /Filter list too large/);
 });
 
 test('deadline applies to the body and caller cancellation is propagated', async () => {

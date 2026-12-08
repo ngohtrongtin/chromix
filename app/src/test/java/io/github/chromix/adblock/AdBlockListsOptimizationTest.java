@@ -9,6 +9,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.Assert.*;
 
 public final class AdBlockListsOptimizationTest {
+    @Test public void downloadSizeAccepts32MiBAndReportsLimitOnOverflow() throws Exception {
+        int limit = 32 * 1024 * 1024;
+        AdBlockLists.checkDownloadSize(-1); // Unknown Content-Length.
+        AdBlockLists.checkDownloadSize(limit);
+        IOException error = assertThrows(IOException.class, () -> AdBlockLists.checkDownloadSize(limit + 1));
+        assertEquals("单个订阅超过 32 MiB", error.getMessage());
+    }
+
     @Test public void candidateUrlsPrioritizesRememberedMirrorWithoutDuplicates() {
         String primary = "https://filters.adtidy.org/extension/ublock/filters/11.txt";
         String mirror = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/platforms/extension/ublock/filters/11.txt";

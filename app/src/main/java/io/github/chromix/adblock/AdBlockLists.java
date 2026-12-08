@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Separate rebuildable cache with concurrent/hedged fetches and incremental commits. */
 public final class AdBlockLists extends SQLiteOpenHelper {
-    private static final int LIST_BYTES = 16 * 1024 * 1024, TOTAL_BYTES = 64 * 1024 * 1024;
+    private static final int LIST_BYTES = 32 * 1024 * 1024, TOTAL_BYTES = 128 * 1024 * 1024;
     private static final int CACHE_READ_CHUNK_BYTES = 1024 * 1024;
     static final long DEFAULT_MIRROR_HEDGE_DELAY_MS = 2500L;
     private final OkHttpClient http;
@@ -580,6 +580,10 @@ public final class AdBlockLists extends SQLiteOpenHelper {
         return new DownloadOutcome(row, outcome.bodyChanged(), outcome.headersChanged(), outcome.checkedOnly());
     }
 
+    static void checkDownloadSize(long bytes) throws java.io.IOException {
+        if (bytes > LIST_BYTES) throw new java.io.IOException("单个订阅超过 " + (LIST_BYTES / (1024 * 1024)) + " MiB");
+    }
+
     private DownloadOutcome download(String address, ContentValues previous,
                                      java.util.function.BooleanSupplier current,
                                      IncludePlanner include, Object plannerLock,
@@ -626,13 +630,14 @@ public final class AdBlockLists extends SQLiteOpenHelper {
                 ResponseBody body = response.body();
                 if (response.code() != 200 || body == null) throw new java.io.IOException("订阅 HTTP " + response.code());
                 String type = response.header("Content-Type", "").toLowerCase(Locale.ROOT);
-                if (body.contentLength() > LIST_BYTES || type.contains("text/html") || type.contains("application/xhtml")) throw new java.io.IOException("订阅不是规则文本或超过 16 MiB");
+                if (type.contains("text/html") || type.contains("application/xhtml")) throw new java.io.IOException("订阅不是规则文本");
+                checkDownloadSize(body.contentLength());
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 try (InputStream input = body.byteStream()) {
                     byte[] buffer = new byte[16384]; int count;
                     while ((count = input.read(buffer)) != -1) {
                         if (!current.getAsBoolean() || Thread.currentThread().isInterrupted()) { call.cancel(); throw new CancellationException(); }
-                        if (out.size() + count > LIST_BYTES) throw new java.io.IOException("单个订阅超过 16 MiB");
+                        checkDownloadSize(out.size() + count);
                         out.write(buffer, 0, count);
                     }
                 }
