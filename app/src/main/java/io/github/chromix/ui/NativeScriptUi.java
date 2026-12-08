@@ -777,6 +777,8 @@ public final class NativeScriptUi {
     void attempt(Context context, Runnable action) {
         try { action.run(); } catch (Throwable failure) { toast(context, "操作失败：" + failure.getMessage()); }
     }
-    void toast(Context context, String value) { Toast.makeText(context, value == null ? "操作失败" : value, Toast.LENGTH_LONG).show(); }
+    void toast(Context context, String value) {
+        Toast.makeText(context, value == null ? Vi.t("操作失败") : Vi.t(value), Toast.LENGTH_LONG).show();
+    }
 
 }
