@@ -107,7 +107,7 @@ public final class ScriptEditorActivity extends Activity {
                 originalSource = savedInstanceState.getString("orig", loaded);
                 finishCreate(intent.getStringExtra(EXTRA_TITLE), loaded);
             } catch (Exception failure) {
-                Toast.makeText(this, "读取脚本失败：" + failure.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Vi.t("读取脚本失败：") + failure.getMessage(), Toast.LENGTH_LONG).show();
                 setResult(RESULT_CANCELED);
                 finish();
             }
@@ -140,7 +140,7 @@ public final class ScriptEditorActivity extends Activity {
             } catch (Exception failure) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(this, "读取脚本失败：" + failure.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, Vi.t("读取脚本失败：") + failure.getMessage(), Toast.LENGTH_LONG).show();
                     setResult(RESULT_CANCELED);
                     finish();
                 });
@@ -150,7 +150,7 @@ public final class ScriptEditorActivity extends Activity {
 
     private void showLoadingUi() {
         TextView loading = new TextView(this);
-        loading.setText("正在读取脚本…");
+        loading.setText(Vi.t("正在读取脚本…"));
         loading.setGravity(Gravity.CENTER);
         loading.setTextSize(15);
         loading.setBackgroundColor(getColor(R.color.home_background));
@@ -213,7 +213,7 @@ public final class ScriptEditorActivity extends Activity {
         toolbar.addView(titleBox, new LinearLayout.LayoutParams(0, -2, 1));
 
         TextView titleView = new TextView(this);
-        titleView.setText(TextUtils.isEmpty(title) ? "编辑脚本" : title);
+        titleView.setText(TextUtils.isEmpty(title) ? Vi.t("编辑脚本") : Vi.t(title));
         titleView.setTextSize(17);
         titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleView.setTextColor(fg);
@@ -229,7 +229,7 @@ public final class ScriptEditorActivity extends Activity {
         titleBox.addView(subtitleView);
 
         Button saveBtn = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        saveBtn.setText("保存");
+        saveBtn.setText(Vi.t("保存"));
         saveBtn.setAllCaps(false);
         saveBtn.setTextSize(14);
         saveBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -404,7 +404,7 @@ public final class ScriptEditorActivity extends Activity {
             if (!parsed.limitations.isEmpty()) {
                 errorBanner.setTextColor(NativeUi.warning(this));
                 errorBanner.setBackgroundColor(NativeUi.warningContainer(this));
-                errorBanner.setText("提示：暂不支持 " + String.join("、", parsed.limitations));
+                errorBanner.setText(Vi.t("提示：暂不支持 ") + String.join("、", parsed.limitations));
                 errorBanner.setVisibility(View.VISIBLE);
             } else {
                 errorBanner.setVisibility(View.GONE);
@@ -412,7 +412,7 @@ public final class ScriptEditorActivity extends Activity {
         } catch (Exception failure) {
             errorBanner.setTextColor(NativeUi.onErrorContainer(this));
             errorBanner.setBackgroundColor(NativeUi.errorContainer(this));
-            errorBanner.setText("元数据校验：" + failure.getMessage());
+            errorBanner.setText(Vi.t("元数据校验：") + failure.getMessage());
             errorBanner.setVisibility(View.VISIBLE);
         }
     }
@@ -444,11 +444,11 @@ public final class ScriptEditorActivity extends Activity {
         int lines = editor.getLineCount();
         int chars = editor.getText().length();
         boolean dirty = !editor.getText().toString().equals(originalSource);
-        subtitleView.setText((dirty ? "已修改 · " : "") + lines + " 行 · " + formatSize(chars));
+        subtitleView.setText((dirty ? Vi.t("已修改 · ") : "") + lines + Vi.t(" 行 · ") + formatSize(chars));
     }
 
     private static String formatSize(int chars) {
-        return chars >= 1024 ? String.format(java.util.Locale.ROOT, "%.1f KB", chars / 1024.0) : chars + " 字符";
+        return chars >= 1024 ? String.format(java.util.Locale.ROOT, "%.1f KB", chars / 1024.0) : chars + Vi.t(" 字符");
     }
 
     private void toggleSearch() {
@@ -482,7 +482,7 @@ public final class ScriptEditorActivity extends Activity {
                     : EditorSearcher.SearchOptions.TYPE_NORMAL;
             editor.getSearcher().search(query, new EditorSearcher.SearchOptions(type, searchCaseInsensitive));
         } catch (Exception invalidRegex) {
-            searchCount.setText("正则错误");
+            searchCount.setText(Vi.t("正则错误"));
         }
     }
 
@@ -507,7 +507,7 @@ public final class ScriptEditorActivity extends Activity {
         layout.addView(NativeUi.dialogTitle(ctx, "跳转到行", false), new LinearLayout.LayoutParams(-1, -2));
 
         NativeUi.OutlinedField lineField = material.outlinedField(
-                ctx, "行号", "1 – " + lineCount, "共 " + lineCount + " 行", true, null, null);
+                ctx, "行号", "1 – " + lineCount, "Tổng " + lineCount + " dòng", true, null, null);
         EditText input = lineField.input;
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO
@@ -521,7 +521,7 @@ public final class ScriptEditorActivity extends Activity {
             try {
                 int target = Integer.parseInt(raw);
                 if (target < 1 || target > lineCount) {
-                    lineField.setError("请输入 1 到 " + lineCount + " 之间的行号");
+                    lineField.setError("Nhập số dòng từ 1 đến " + lineCount);
                     return;
                 }
                 dialog.dismiss();
@@ -547,12 +547,12 @@ public final class ScriptEditorActivity extends Activity {
         layout.addView(actions, actLp);
 
         Button cancel = material.tonalButton(ctx);
-        cancel.setText("取消");
+        cancel.setText(Vi.t("取消"));
         cancel.setOnClickListener(v -> dialog.dismiss());
         actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
 
         Button go = material.button(ctx, true);
-        go.setText("跳转");
+        go.setText(Vi.t("跳转"));
         go.setOnClickListener(v -> submit.run());
         LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(-2, -2);
         goLp.setMarginStart(dp(8));
@@ -566,7 +566,7 @@ public final class ScriptEditorActivity extends Activity {
         try {
             UserScript.parse(content);
         } catch (Exception failure) {
-            errorBanner.setText(failure.getMessage());
+            errorBanner.setText(Vi.t(failure.getMessage()));
             errorBanner.setVisibility(View.VISIBLE);
             return;
         }
@@ -579,7 +579,7 @@ public final class ScriptEditorActivity extends Activity {
                 if (content.length() <= 200_000) {
                     result.putExtra(RESULT_SAVED_INLINE, content);
                 } else {
-                    errorBanner.setText("写回草稿失败：" + failure.getMessage());
+                    errorBanner.setText(Vi.t("写回草稿失败：") + failure.getMessage());
                     errorBanner.setVisibility(View.VISIBLE);
                     return;
                 }
@@ -587,7 +587,7 @@ public final class ScriptEditorActivity extends Activity {
         } else if (content.length() <= 200_000) {
             result.putExtra(RESULT_SAVED_INLINE, content);
         } else {
-            errorBanner.setText("编辑器通道已断开且脚本过大，请复制源码后重新打开");
+            errorBanner.setText(Vi.t("编辑器通道已断开且脚本过大，请复制源码后重新打开"));
             errorBanner.setVisibility(View.VISIBLE);
             return;
         }
@@ -626,12 +626,12 @@ public final class ScriptEditorActivity extends Activity {
         layout.addView(actions, actLp);
 
         Button keep = material.tonalButton(ctx);
-        keep.setText("继续编辑");
+        keep.setText(Vi.t("继续编辑"));
         keep.setOnClickListener(v -> dialog.dismiss());
         actions.addView(keep, new LinearLayout.LayoutParams(-2, -2));
 
         Button discard = material.dangerButton(ctx);
-        discard.setText("放弃");
+        discard.setText(Vi.t("放弃"));
         discard.setOnClickListener(v -> {
             dialog.dismiss();
             deleteSessionCache();
@@ -689,8 +689,9 @@ public final class ScriptEditorActivity extends Activity {
     private Button toolbarButton(String iconName, String desc, int color, Runnable action) {
         Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
         b.setText("");
-        b.setContentDescription(desc);
-        b.setTooltipText(desc);
+        String translated = Vi.t(desc);
+        b.setContentDescription(translated);
+        b.setTooltipText(translated);
         b.setMinWidth(0); b.setMinimumWidth(0);
         b.setMinHeight(0); b.setMinimumHeight(0);
         b.setPadding(0, 0, 0, 0);
@@ -784,12 +785,13 @@ public final class ScriptEditorActivity extends Activity {
 
     private Button chipButton(String label, String desc, int fg, int bg, int border) {
         Button b = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        b.setText(label);
+        b.setText(Vi.t(label));
         b.setTextSize(12);
         b.setAllCaps(false);
         b.setTextColor(fg);
-        b.setContentDescription(desc);
-        b.setTooltipText(desc);
+        String translated = Vi.t(desc);
+        b.setContentDescription(translated);
+        b.setTooltipText(translated);
         b.setMinWidth(dp(48)); b.setMinimumWidth(dp(48));
         b.setMinHeight(dp(48)); b.setMinimumHeight(dp(48));
         b.setPadding(dp(12), 0, dp(12), 0);
@@ -810,7 +812,7 @@ public final class ScriptEditorActivity extends Activity {
 
     private EditText compactInput(String hint, int fg, int fgSub, int bg, int border) {
         EditText e = new EditText(this);
-        e.setHint(hint);
+        e.setHint(Vi.t(hint));
         e.setTextSize(14);
         e.setSingleLine(true);
         e.setMinHeight(dp(48));

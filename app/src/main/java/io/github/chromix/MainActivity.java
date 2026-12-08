@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
 
         NativeUi nativeUi = new NativeUi();
         openChromeBtn = nativeUi.button(this, true);
-        openChromeBtn.setText("打开 Chrome");
+        openChromeBtn.setText(Vi.t("打开 Chrome"));
         openChromeBtn.setVisibility(View.GONE);
         openChromeBtn.setOnClickListener(v -> performHeroAction());
         statusCard.addView(openChromeBtn, below(16));
@@ -180,7 +180,7 @@ public final class MainActivity extends Activity {
         hideLabels.addView(hideHint, below(2));
 
         hideIconToggle = nativeUi.toggle(this);
-        hideIconToggle.setContentDescription("隐藏桌面图标");
+        hideIconToggle.setContentDescription(Vi.t("隐藏桌面图标"));
         hideIconToggle.setOnCheckedChangeListener((button, checked) -> {
             if (bindingHideIcon) return;
             boolean actual = setLauncherHidden(checked);
@@ -210,7 +210,7 @@ public final class MainActivity extends Activity {
         aboutRow.setOnClickListener(v -> startActivity(new Intent(this, AboutActivity.class)));
 
         TextView aboutLabel = new TextView(this);
-        aboutLabel.setText("关于 chromix");
+        aboutLabel.setText(Vi.t("关于 chromix"));
         aboutLabel.setTextSize(16);
         aboutLabel.setTextColor(textPrimary);
         aboutRow.addView(aboutLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -299,12 +299,14 @@ public final class MainActivity extends Activity {
             HeroAction finalAction = nextAction;
             runOnUiThread(() -> {
                 if (generation != request) return;
-                chromeValue.setText(version);
-                chromeSub.setText(chromeHint);
-                frameworkValue.setText(frameworkName);
-                frameworkSub.setText(apiLabel);
-                if (!currentHeadline.contentEquals(status.getText())) status.setText(currentHeadline);
-                if (!currentDetail.contentEquals(statusDetail.getText())) statusDetail.setText(currentDetail);
+                chromeValue.setText(Vi.t(version));
+                chromeSub.setText(Vi.t(chromeHint));
+                frameworkValue.setText(Vi.t(frameworkName));
+                frameworkSub.setText(Vi.t(apiLabel));
+                String translatedHeadline = Vi.t(currentHeadline);
+                String translatedDetail = Vi.t(currentDetail);
+                if (!translatedHeadline.contentEquals(status.getText())) status.setText(translatedHeadline);
+                if (!translatedDetail.contentEquals(statusDetail.getText())) statusDetail.setText(translatedDetail);
                 heroAction = finalAction;
                 updateHeroButton(finalAction);
                 applyStatusTone(currentTone);
@@ -321,11 +323,11 @@ public final class MainActivity extends Activity {
     private void updateHeroButton(HeroAction action) {
         switch (action) {
             case REQUEST_SCOPE -> {
-                openChromeBtn.setText("授权 Chrome 作用域");
+                openChromeBtn.setText(Vi.t("授权 Chrome 作用域"));
                 openChromeBtn.setVisibility(View.VISIBLE);
             }
             case OPEN_CHROME -> {
-                openChromeBtn.setText("打开 Chrome");
+                openChromeBtn.setText(Vi.t("打开 Chrome"));
                 openChromeBtn.setVisibility(View.VISIBLE);
             }
             case NONE -> openChromeBtn.setVisibility(View.GONE);
@@ -476,7 +478,7 @@ public final class MainActivity extends Activity {
 
     private TextView sectionHeader(String title, int accent) {
         TextView view = new TextView(this);
-        view.setText(title);
+        view.setText(Vi.t(title));
         view.setTextSize(14);
         view.setTextColor(accent);
         view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -494,7 +496,7 @@ public final class MainActivity extends Activity {
 
     private TextView text(String value, float size, boolean secondary) {
         TextView view = new TextView(this);
-        view.setText(value);
+        view.setText(Vi.t(value));
         view.setTextSize(size);
         view.setTextColor(NativeUi.color(this, secondary ? android.R.attr.textColorSecondary : android.R.attr.textColorPrimary));
         return view;

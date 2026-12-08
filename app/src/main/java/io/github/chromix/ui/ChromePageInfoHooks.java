@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package io.github.chromix.ui;
 
+import io.github.chromix.Vi;
+
 
 
 
@@ -45,8 +47,10 @@ public final class ChromePageInfoHooks {
     public enum Tone { ACCENT, SUCCESS, WARNING, MUTED }
     public record RowSummary(String badge, String detail, Tone tone) {
         public String subtitle() {
-            if (badge.isEmpty()) return detail;
-            return detail.isEmpty() ? badge : badge + " · " + detail;
+            String translatedBadge = Vi.t(badge);
+            String translatedDetail = Vi.t(detail);
+            if (translatedBadge.isEmpty()) return translatedDetail;
+            return translatedDetail.isEmpty() ? translatedBadge : translatedBadge + " · " + translatedDetail;
         }
     }
 
@@ -190,7 +194,8 @@ public final class ChromePageInfoHooks {
         iconView.setImageDrawable(icon);
         iconView.setImageTintList(ColorStateList.valueOf(iconTint(themed, info.tone)));
 
-        titleView.setText(title);
+        String translatedTitle = Vi.t(title);
+        titleView.setText(translatedTitle);
         titleView.setVisibility(View.VISIBLE);
 
         String sub = info.subtitle();
@@ -202,7 +207,7 @@ public final class ChromePageInfoHooks {
 
         row.setClickable(true);
         row.setFocusable(true);
-        row.setContentDescription(sub.isEmpty() ? title : title + "，" + sub);
+        row.setContentDescription(sub.isEmpty() ? translatedTitle : translatedTitle + "，" + sub);
         row.setOnClickListener(v -> action.run());
     }
 
@@ -331,7 +336,7 @@ public final class ChromePageInfoHooks {
         if (launch == null || removed == null) return false;
         Class<?> iface = launch.getParameterTypes()[0];
         if (!iface.isInterface()) return false;
-        String title = adblock ? "广告拦截" : "用户脚本";
+        String title = adblock ? Vi.t("广告拦截") : Vi.t("用户脚本");
 
         final View[] cachedView = {null};
         final Runnable[] cleanupRef = {null};
@@ -437,7 +442,7 @@ public final class ChromePageInfoHooks {
         banner.addView(bannerText, textLp);
 
         Button bannerBtn = ui.material.compactPrimaryButton(ctx);
-        bannerBtn.setText("立即刷新");
+        bannerBtn.setText(Vi.t("立即刷新"));
         banner.addView(bannerBtn, new LinearLayout.LayoutParams(-2, -2));
         root.addView(banner, bannerLp);
 
@@ -449,7 +454,7 @@ public final class ChromePageInfoHooks {
             @Override public boolean isShowing() { return showing.getAsBoolean(); }
             @Override public void dismiss() { dismissPageInfo(controller); }
             @Override public void notifyChanged(String message, Runnable reloadAction) {
-                bannerText.setText(message);
+                bannerText.setText(Vi.t(message));
                 if (reloadAction != null) {
                     bannerBtn.setVisibility(View.VISIBLE);
                     bannerBtn.setOnClickListener(v -> reloadAction.run());

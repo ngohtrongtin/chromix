@@ -3,6 +3,7 @@ package io.github.chromix.ui;
 
 
 import io.github.chromix.BuildConfig;
+import io.github.chromix.Vi;
 import io.github.chromix.R;
 import io.github.chromix.core.ChromixPolicy;
 import io.github.chromix.core.OpenSourceLicenses;
@@ -95,7 +96,7 @@ public final class AboutPage {
         hero.addView(appTitle, titleLp);
 
         TextView versionText = new TextView(activity);
-        String channel = BuildConfig.DEBUG ? "测试版 " : "正式版 ";
+        String channel = BuildConfig.DEBUG ? Vi.t("测试版 ") : Vi.t("正式版 ");
         versionText.setText(channel + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
         versionText.setTextSize(14);
         versionText.setTextColor(textSecondary);
@@ -107,7 +108,7 @@ public final class AboutPage {
 
         // Section label
         TextView section = new TextView(activity);
-        section.setText("关于");
+        section.setText(Vi.t("关于"));
         section.setTextSize(14);
         section.setTextColor(accent);
         section.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -154,7 +155,7 @@ public final class AboutPage {
         addTopHeader(root, activity, "开放源代码许可", cardBg, textPrimary);
 
         TextView intro = new TextView(activity);
-        intro.setText("chromix 以 GNU GPL v3.0 or later 开源。以下列出本应用所使用或参考的第三方开源库，点击条目可展开查看许可证全文。");
+        intro.setText(Vi.t("chromix 以 GNU GPL v3.0 or later 开源。以下列出本应用所使用或参考的第三方开源库，点击条目可展开查看许可证全文。"));
         intro.setTextSize(13);
         intro.setTextColor(textSecondary);
         LinearLayout.LayoutParams introLp = matchWrap();
@@ -220,7 +221,7 @@ public final class AboutPage {
         topRow.addView(indicator, indLp);
 
         TextView meta = new TextView(activity);
-        meta.setText(entry.author() + " · " + entry.description());
+        meta.setText(entry.author() + " · " + Vi.t(entry.description()));
         meta.setTextSize(13);
         meta.setTextColor(textSecondary);
         LinearLayout.LayoutParams metaLp = matchWrap();
@@ -249,7 +250,7 @@ public final class AboutPage {
 
         if (entry.url() != null && !entry.url().isEmpty()) {
             TextView link = new TextView(activity);
-            link.setText("查看项目主页：" + entry.url());
+            link.setText(Vi.t("查看项目主页：") + entry.url());
             link.setTextSize(13);
             link.setTextColor(accent);
             link.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -269,7 +270,7 @@ public final class AboutPage {
 
         final boolean[] loaded = {false};
         if (android.os.Build.VERSION.SDK_INT >= 30) {
-            header.setStateDescription("已收起");
+            header.setStateDescription(Vi.t("已收起"));
         }
         header.setOnClickListener(v -> {
             boolean expanding = details.getVisibility() != View.VISIBLE;
@@ -280,7 +281,7 @@ public final class AboutPage {
             details.setVisibility(expanding ? View.VISIBLE : View.GONE);
             indicator.setIconType(expanding ? ICON_CHEVRON_UP : ICON_CHEVRON_DOWN);
             if (android.os.Build.VERSION.SDK_INT >= 30) {
-                header.setStateDescription(expanding ? "已展开" : "已收起");
+                header.setStateDescription(Vi.t(expanding ? "已展开" : "已收起"));
             }
         });
 
@@ -317,7 +318,7 @@ public final class AboutPage {
         backButton.setClipToOutline(true);
         backButton.setClickable(true);
         backButton.setFocusable(true);
-        backButton.setContentDescription("返回");
+        backButton.setContentDescription(Vi.t("返回"));
         NativeUi.selectable(backButton, 99);
         backButton.setOnClickListener(v -> activity.finish());
 
@@ -330,7 +331,7 @@ public final class AboutPage {
         parent.addView(backButton, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
 
         TextView heading = new TextView(activity);
-        heading.setText(titleText);
+        heading.setText(Vi.t(titleText));
         heading.setTextSize(30);
         heading.setTextColor(textPrimary);
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -352,7 +353,7 @@ public final class AboutPage {
             try {
                 activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
             } catch (RuntimeException fallbackFailure) {
-                NativeUi.snackbar(activity.getWindow().getDecorView(), "无法打开链接：" + url, null, null);
+                NativeUi.snackbar(activity.getWindow().getDecorView(), Vi.t("无法打开链接：") + url, null, null);
             }
         }
     }
@@ -378,13 +379,13 @@ public final class AboutPage {
         row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView title = new TextView(ctx);
-        title.setText(titleText);
+        title.setText(Vi.t(titleText));
         title.setTextSize(16);
         title.setTextColor(textPrimary);
         textCol.addView(title, matchWrap());
 
         TextView subtitle = new TextView(ctx);
-        subtitle.setText(subtitleText);
+        subtitle.setText(Vi.t(subtitleText));
         subtitle.setTextSize(13);
         subtitle.setTextColor(textSecondary);
         LinearLayout.LayoutParams subLp = matchWrap();
