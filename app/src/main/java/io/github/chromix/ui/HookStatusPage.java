@@ -4,6 +4,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.adblock.AdBlockHookStatus;
 import io.github.chromix.adblock.AdBlockService;
 import io.github.chromix.host.HookStatus;
@@ -162,14 +165,14 @@ public final class HookStatusPage {
         actLp.topMargin = dp(10);
 
         Button checkBtn = material.compactPrimaryButton(context);
-        checkBtn.setText("重新检查");
+        checkBtn.setText(Vi.t("重新检查"));
         checkBtn.setOnClickListener(v -> refresh(true));
         LinearLayout.LayoutParams checkLp = new LinearLayout.LayoutParams(-2, -2);
         checkLp.setMarginEnd(dp(8));
         actions.addView(checkBtn, checkLp);
 
         Button copyBtn = material.compactOutlinedButton(context);
-        copyBtn.setText("复制报告");
+        copyBtn.setText(Vi.t("复制报告"));
         copyBtn.setOnClickListener(v -> copyFullReport());
         actions.addView(copyBtn, new LinearLayout.LayoutParams(-2, -2));
 
@@ -323,12 +326,12 @@ public final class HookStatusPage {
         actLp.topMargin = dp(16);
 
         Button closeBtn = material.compactNeutralButton(ctx);
-        closeBtn.setText("关闭");
+        closeBtn.setText(Vi.t("关闭"));
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         actions.addView(closeBtn, new LinearLayout.LayoutParams(-2, -2));
 
         Button copyBtn = material.compactPrimaryButton(ctx);
-        copyBtn.setText("复制详情");
+        copyBtn.setText(Vi.t("复制详情"));
         copyBtn.setOnClickListener(v -> {
             copyText(item.title, item.title + "\n" + item.details, "已复制条目详情");
             dialog.dismiss();

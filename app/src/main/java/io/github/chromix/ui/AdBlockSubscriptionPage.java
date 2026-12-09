@@ -2,6 +2,9 @@
 package io.github.chromix.ui;
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.adblock.AdBlockLists;
 import io.github.chromix.adblock.AdBlockPresets;
 import android.app.Activity;
@@ -76,7 +79,7 @@ final class AdBlockSubscriptionPage {
             if (ui.adblock.preparing()) { pull.refreshing(false); return; }
             if (enabledCount == 0) {
                 pull.refreshing(false);
-                ui.toast(page.activity, "请先启用至少一个订阅后再更新");
+                ui.toast(page.activity, Vi.t("请先启用至少一个订阅后再更新"));
                 return;
             }
             ui.adblock.updateSubscriptions(null);
@@ -369,7 +372,7 @@ final class AdBlockSubscriptionPage {
         String note = ui.adblock.sourceNote(url);
         if (isUpdating) {
             meta.setTextColor(NativeUi.accent(context));
-            meta.setText("正在下载更新…");
+            meta.setText(Vi.t("正在下载更新…"));
         } else if (!note.isEmpty()) {
             meta.setTextColor(NativeUi.error(context));
             meta.setText("更新失败：" + note);
@@ -474,7 +477,7 @@ final class AdBlockSubscriptionPage {
         buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) buttons.getLayoutParams()).topMargin = NativeUi.dp(context, 18);
         Button updateNow = ui.material.tonalButton(context);
-        updateNow.setText("立即更新");
+        updateNow.setText(Vi.t("立即更新"));
         updateNow.setSingleLine(true);
         updateNow.setMaxLines(1);
         updateNow.setEnabled(!ui.adblock.preparing());
@@ -485,7 +488,7 @@ final class AdBlockSubscriptionPage {
         buttons.addView(updateNow, new LinearLayout.LayoutParams(-2, -2));
 
         Button closeBtn = ui.material.button(context, true);
-        closeBtn.setText("关闭");
+        closeBtn.setText(Vi.t("关闭"));
         closeBtn.setSingleLine(true);
         closeBtn.setMaxLines(1);
         closeBtn.setOnClickListener(v -> dialog.dismiss());
@@ -593,7 +596,7 @@ final class AdBlockSubscriptionPage {
         switchRow.addView(switchCopy, copyLp);
 
         CompoundButton enabled = ui.material.toggle(ctx);
-        enabled.setContentDescription("启用此订阅");
+        enabled.setContentDescription(Vi.t("启用此订阅"));
         enabled.setChecked(!editing || previous.optBoolean("enabled"));
         switchRow.addView(enabled, new LinearLayout.LayoutParams(-2, -2));
         switchRow.setOnClickListener(v -> enabled.toggle());
@@ -651,7 +654,7 @@ final class AdBlockSubscriptionPage {
         if (editing) {
             String display = previous.optString("title").isEmpty() ? previous.optString("url") : previous.optString("title");
             Button delete = ui.material.compactDangerButton(ctx);
-            delete.setText("删除");
+            delete.setText(Vi.t("删除"));
             delete.setSingleLine(true);
             delete.setMaxLines(1);
             delete.setOnClickListener(v -> ui.confirmDanger(activity, "删除订阅？", display, "删除", "取消", () -> {
@@ -660,7 +663,7 @@ final class AdBlockSubscriptionPage {
                     ui.hideKeyboard(url);
                     dialog.dismiss();
                     page.refresh.run();
-                    NativeUi.snackbar(root, "已删除订阅", null, null);
+                    NativeUi.snackbar(root, Vi.t("已删除订阅"), null, null);
                 } catch (Exception error) {
                     ui.fileError(activity, "删除失败", error.getMessage());
                 }
@@ -669,14 +672,14 @@ final class AdBlockSubscriptionPage {
             buttons.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1));
 
             Button cancel = ui.material.compactNeutralButton(ctx);
-            cancel.setText("取消");
+            cancel.setText(Vi.t("取消"));
             cancel.setSingleLine(true);
             cancel.setMaxLines(1);
             cancel.setOnClickListener(v -> { ui.hideKeyboard(url); dialog.dismiss(); });
             buttons.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
 
             Button save = ui.material.compactPrimaryButton(ctx);
-            save.setText("保存");
+            save.setText(Vi.t("保存"));
             save.setSingleLine(true);
             save.setMaxLines(1);
             save.setOnClickListener(v -> submit.run());
@@ -685,14 +688,14 @@ final class AdBlockSubscriptionPage {
             buttons.addView(save, saveLp);
         } else {
             Button cancel = ui.material.tonalButton(ctx);
-            cancel.setText("取消");
+            cancel.setText(Vi.t("取消"));
             cancel.setSingleLine(true);
             cancel.setMaxLines(1);
             cancel.setOnClickListener(v -> { ui.hideKeyboard(url); dialog.dismiss(); });
             buttons.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
 
             Button save = ui.material.button(ctx, true);
-            save.setText("添加");
+            save.setText(Vi.t("添加"));
             save.setSingleLine(true);
             save.setMaxLines(1);
             save.setOnClickListener(v -> submit.run());

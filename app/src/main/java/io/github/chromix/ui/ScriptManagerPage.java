@@ -3,6 +3,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.BuildConfig;
 import io.github.chromix.ScriptEditorActivity;
 import io.github.chromix.script.ScriptDraft;
@@ -207,7 +210,7 @@ final class ScriptManagerPage {
             view.pull.refreshing(checkingNow);
             view.progress.setVisibility(checkingNow || batchRunning ? View.VISIBLE : View.GONE);
             view.updateStatus.setText(updater.statusText());
-            view.updateHint.setText(updater.hintText());
+            view.updateHint.setText(Vi.t(updater.hintText()));
             view.checkAction.setEnabled(!batchRunning);
             view.checkAction.setContentDescription(view.updateStatus.getText() + "，" + view.updateHint.getText());
             view.updateAll.setEnabled(!checkingNow && !batchRunning && availableCount > 0);
@@ -402,8 +405,8 @@ final class ScriptManagerPage {
         Dialog dialog = ui.dialog(activity, "添加脚本", false);
         Context ctx = dialog.getContext();
         LinearLayout layout = NativeUi.dialogContainer(ctx);
-        layout.addView(NativeUi.dialogTitle(ctx, "添加脚本", false), new LinearLayout.LayoutParams(-1, -2));
-        TextView subtitle = NativeUi.dialogBody(ctx, "选择新建或导入用户脚本的方式", false);
+        layout.addView(NativeUi.dialogTitle(ctx, Vi.t("添加脚本"), false), new LinearLayout.LayoutParams(-1, -2));
+        TextView subtitle = NativeUi.dialogBody(ctx, Vi.t("选择新建或导入用户脚本的方式"), false);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
         subLp.topMargin = NativeScriptUi.dp(ctx, 4);
         layout.addView(subtitle, subLp);
@@ -432,7 +435,7 @@ final class ScriptManagerPage {
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) footer.getLayoutParams()).topMargin = NativeScriptUi.dp(ctx, 18);
         Button cancel = ui.material.tonalButton(ctx);
-        cancel.setText("取消");
+        cancel.setText(Vi.t("取消"));
         cancel.setOnClickListener(view -> dialog.dismiss());
         footer.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
 
@@ -494,8 +497,8 @@ final class ScriptManagerPage {
         dialog.setCanceledOnTouchOutside(false);
         Context ctx = dialog.getContext();
         LinearLayout layout = NativeUi.dialogContainer(ctx);
-        layout.addView(NativeUi.dialogTitle(ctx, "从 URL 导入", false), new LinearLayout.LayoutParams(-1, -2));
-        TextView hint = NativeUi.dialogBody(ctx, "输入用户脚本的在线直链，下载并预览后再安装", false);
+        layout.addView(NativeUi.dialogTitle(ctx, Vi.t("从 URL 导入"), false), new LinearLayout.LayoutParams(-1, -2));
+        TextView hint = NativeUi.dialogBody(ctx, Vi.t("输入用户脚本的在线直链，下载并预览后再安装"), false);
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
         hintLp.topMargin = NativeScriptUi.dp(ctx, 4);
         layout.addView(hint, hintLp);
@@ -534,10 +537,10 @@ final class ScriptManagerPage {
         LinearLayout actions = ui.actions(layout);
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) actions.getLayoutParams()).topMargin = NativeScriptUi.dp(ctx, 20);
-        Button cancel = ui.material.tonalButton(ctx); cancel.setText("取消");
+        Button cancel = ui.material.tonalButton(ctx); cancel.setText(Vi.t("取消"));
         cancel.setOnClickListener(v -> { ui.hideKeyboard(url); dialog.dismiss(); });
         actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
-        Button download = ui.material.button(ctx, true); download.setText("下载");
+        Button download = ui.material.button(ctx, true); download.setText(Vi.t("下载"));
         download.setOnClickListener(v -> submit.run());
         LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(-2, -2);
         dlLp.setMarginStart(NativeScriptUi.dp(ctx, 8));
@@ -570,7 +573,7 @@ final class ScriptManagerPage {
 
         LinearLayout headerCopy = new LinearLayout(pCtx);
         headerCopy.setOrientation(LinearLayout.VERTICAL);
-        headerCopy.addView(NativeUi.dialogTitle(pCtx, "正在下载脚本…", false),
+        headerCopy.addView(NativeUi.dialogTitle(pCtx, Vi.t("正在下载脚本…"), false),
                 new LinearLayout.LayoutParams(-1, -2));
         String host = java.net.URI.create(address).getHost();
         TextView hostView = NativeUi.dialogBody(pCtx, host == null ? address : host, false);
@@ -586,7 +589,7 @@ final class ScriptManagerPage {
         pActions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) pActions.getLayoutParams()).topMargin = NativeScriptUi.dp(pCtx, 20);
         Button cancelDownload = ui.material.tonalButton(pCtx);
-        cancelDownload.setText("取消");
+        cancelDownload.setText(Vi.t("取消"));
         cancelDownload.setOnClickListener(v -> progress.dismiss());
         pActions.addView(cancelDownload, new LinearLayout.LayoutParams(-2, -2));
         NativeUi.presentDialog(activity, progress, pLayout, 380);
@@ -706,7 +709,7 @@ final class ScriptManagerPage {
         }
         if (isUpdate) {
             TextView info = new TextView(ctx);
-            info.setText("覆盖更新：将替换脚本源码，保留已保存的脚本数据、启用状态和网站规则。");
+            info.setText(Vi.t("覆盖更新：将替换脚本源码，保留已保存的脚本数据、启用状态和网站规则。"));
             info.setTextSize(12);
             info.setLineSpacing(0f, 1.35f);
             info.setTextColor(NativeUi.color(ctx, android.R.attr.textColorSecondary));
@@ -755,7 +758,7 @@ final class ScriptManagerPage {
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) actions.getLayoutParams()).topMargin = NativeScriptUi.dp(ctx, 20);
         Button cancel = ui.material.tonalButton(ctx);
-        cancel.setText("取消");
+        cancel.setText(Vi.t("取消"));
         cancel.setOnClickListener(v -> dialog.dismiss());
         actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
 
@@ -774,7 +777,7 @@ final class ScriptManagerPage {
             }
             updater.forget(id);
             ui.notifyUpdates();
-            ui.toast(activity, "已保存，刷新网页后生效");
+            ui.toast(activity, Vi.t("已保存，刷新网页后生效"));
         });
         LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(-2, -2);
         okLp.setMarginStart(NativeScriptUi.dp(ctx, 8));
@@ -864,7 +867,7 @@ final class ScriptManagerPage {
             String content = inline != null ? inline : pending.draft.read();
             commitEditedScript(activity, pending.original, content, () -> {
                 pending.draft.delete();
-                ui.toast(activity, "已保存，刷新网页后生效");
+                ui.toast(activity, Vi.t("已保存，刷新网页后生效"));
                 ui.notifyUpdates();
             }, message -> {
                 pending.draft.delete();
@@ -918,7 +921,7 @@ final class ScriptManagerPage {
         ui.text(layout, "支持 @match / @include / @exclude / @run-at（含 document-start 与跨源框架）。", 13);
         ScriptEditorBuffer buffer = new ScriptEditorBuffer(draft.read());
         int[] part = {Math.max(0, Math.min(page.args.getInt("part", 0), buffer.count() - 1))};
-        EditText code = ui.material.input(context); code.setText(buffer.page(part[0])); code.setHint("粘贴完整 .user.js 源码（含元数据块）");
+        EditText code = ui.material.input(context); code.setText(buffer.page(part[0])); code.setHint(Vi.t("粘贴完整 .user.js 源码（含元数据块）"));
         // Source is already retained in ScriptDraft; never also parcel the full Editable.
         code.setSaveEnabled(false); code.setFreezesText(false);
         code.setGravity(Gravity.TOP | Gravity.START); code.setTypeface(Typeface.MONOSPACE); code.setTextSize(13);
@@ -954,7 +957,7 @@ final class ScriptManagerPage {
         ui.button(editorActions, "保存", true, () -> {
             buffer.replace(part[0], code.getText().toString());
             commitEditedScript(activity, original, buffer.source(), () -> {
-                draft.delete(); page.finish(); ui.toast(context, "已保存，刷新网页后生效");
+                draft.delete(); page.finish(); ui.toast(context, Vi.t("已保存，刷新网页后生效"));
             }, error::setText);
         });
         page.close = () -> {

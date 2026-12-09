@@ -1,6 +1,7 @@
 package io.github.chromix.ui;
 
 
+import io.github.chromix.Vi;
 import io.github.chromix.host.HookStatus;
 import android.content.Context;
 import android.graphics.Typeface;
@@ -136,8 +137,8 @@ final class NativePreferences {
             options.addAll(items);
             selected = index;
             String current = (index >= 0 && index < options.size()) ? options.get(index).title() : "";
-            valueView.setText(current);
-            row.setContentDescription(current.isEmpty() ? title : title + "，" + current);
+            valueView.setText(Vi.t(current));
+            row.setContentDescription(current.isEmpty() ? Vi.t(title) : Vi.t(title) + "，" + Vi.t(current));
         }
 
         private void showPicker() {
@@ -174,9 +175,9 @@ final class NativePreferences {
                         isSelected ? NativeUi.secondaryContainer(ctx) : NativeUi.groupSurface(ctx), i, total));
                 item.setClipToOutline(true);
                 NativeUi.selectable(item, 0);
-                item.setContentDescription(option.title()
-                        + (option.subtitle().isEmpty() ? "" : "，" + option.subtitle())
-                        + (isSelected ? "，已选中" : ""));
+                item.setContentDescription(Vi.t(option.title())
+                        + (option.subtitle().isEmpty() ? "" : "，" + Vi.t(option.subtitle()))
+                        + (isSelected ? "，" + Vi.t("已选中") : ""));
 
                 if (option.icon() != null) {
                     android.widget.ImageView iconView = new android.widget.ImageView(ctx);
@@ -205,7 +206,7 @@ final class NativePreferences {
                 LinearLayout copy = new LinearLayout(ctx);
                 copy.setOrientation(LinearLayout.VERTICAL);
                 TextView name = new TextView(ctx);
-                name.setText(option.title());
+                name.setText(Vi.t(option.title()));
                 name.setTextSize(15);
                 name.setTextColor(isSelected ? NativeUi.onSecondaryContainer(ctx)
                         : NativeUi.color(ctx, android.R.attr.textColorPrimary));
@@ -216,7 +217,7 @@ final class NativePreferences {
 
                 if (!option.subtitle().isEmpty()) {
                     TextView detail = new TextView(ctx);
-                    detail.setText(option.subtitle());
+                    detail.setText(Vi.t(option.subtitle()));
                     detail.setTextSize(12);
                     detail.setTextColor(isSelected ? NativeUi.onSecondaryContainer(ctx)
                             : NativeUi.color(ctx, android.R.attr.textColorSecondary));
@@ -249,9 +250,9 @@ final class NativePreferences {
                     dialog.dismiss();
                     if (idx != selected) {
                         selected = idx;
-                        valueView.setText(option.title());
+                        valueView.setText(Vi.t(option.title()));
                         try { change.accept(idx); }
-                        catch (RuntimeException failure) { NativeUi.snackbar(row, "设置保存失败", null, null); }
+                        catch (RuntimeException failure) { NativeUi.snackbar(row, Vi.t("设置保存失败"), null, null); }
                     }
                 });
                 LinearLayout.LayoutParams optLp = new LinearLayout.LayoutParams(-1, -2);
@@ -268,7 +269,7 @@ final class NativePreferences {
             LinearLayout.LayoutParams footLp = new LinearLayout.LayoutParams(-1, -2);
             footLp.topMargin = dp(20);
             android.widget.Button cancel = material.tonalButton(ctx);
-            cancel.setText("取消");
+            cancel.setText(Vi.t("取消"));
             cancel.setOnClickListener(v -> dialog.dismiss());
             footer.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
             box.addView(footer, footLp);
@@ -308,11 +309,11 @@ final class NativePreferences {
     }
     private void bind(Row row, CompoundButton control, String title, BooleanSupplier value, Consumer<Boolean> change) {
         row.control = control; row.value = value;
-        control.setContentDescription(title); row.checked(value.getAsBoolean());
+        control.setContentDescription(Vi.t(title)); row.checked(value.getAsBoolean());
         control.setOnCheckedChangeListener((button, checked) -> {
             if (row.syncing) return;
             try { change.accept(checked); }
-            catch (RuntimeException failure) { NativeUi.snackbar(row, "设置保存失败", null, null); }
+            catch (RuntimeException failure) { NativeUi.snackbar(row, Vi.t("设置保存失败"), null, null); }
             finally { row.checked(value.getAsBoolean()); }
         });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
@@ -321,7 +322,7 @@ final class NativePreferences {
     }
 
     private TextView label(String value, int size, int color) {
-        TextView label = new TextView(context); label.setText(value);
+        TextView label = new TextView(context); label.setText(Vi.t(value));
         label.setTextSize(size); label.setTextColor(color);
         return label;
     }
@@ -341,7 +342,8 @@ final class NativePreferences {
             addView(labels, new LayoutParams(0, -2, 1)); summary(summary);
         }
         void summary(String value) {
-            if (!android.text.TextUtils.equals(description.getText(), value)) description.setText(value);
+            String translated = Vi.t(value);
+            if (!android.text.TextUtils.equals(description.getText(), translated)) description.setText(translated);
             description.setVisibility(value == null || value.isEmpty() ? GONE : VISIBLE);
         }
         void checked(boolean value) {

@@ -3,6 +3,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.BuildConfig;
 import io.github.chromix.script.ScriptSelfTest;
 import io.github.chromix.adblock.AdBlockSelfTest;
@@ -51,6 +54,20 @@ final class AdBlockSettingsPage {
             values[i].setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
             ui.secondary(metric, labels[i]);
         }
+        Object cocCoc = prefs.category("CocCoc-lite");
+        prefs.row(cocCoc, "启用 CocCoc-style 模式",
+                "一键启用推荐规则、Vietnamese filters 与 tracking protection", () -> {
+                    try { ui.adblock.enableCocCocMode(); }
+                    catch (Exception failure) { throw new IllegalStateException(failure); }
+                    page.refresh.run();
+                });
+        Object acceptableAds = prefs.toggle(cocCoc, "允许可接受广告",
+                "加载 Acceptable Ads exception list；默认关闭", ui.adblock::acceptableAds, value -> {
+                    try { ui.adblock.setAcceptableAds(value); }
+                    catch (Exception failure) { throw new IllegalStateException(failure); }
+                });
+        prefs.row(cocCoc, "每个网站的 shield 可在当前页开关；自定义 rule 与 site exceptions 不丢失", "", null);
+
         for (String[] entry : new String[][]{{"订阅来源", "adblock_subscriptions"},
                 {"自定义规则", "adblock_rules"}, {"站点例外", "adblock_sites"}}) {
             prefs.link(prefs.screen, entry[0], "", entry[1]);
@@ -58,6 +75,7 @@ final class AdBlockSettingsPage {
         java.text.NumberFormat numbers = java.text.NumberFormat.getIntegerInstance();
         page.refresh = () -> {
             if (!ui.alive(page.activity) || page.leaving) return;
+            prefs.checked(acceptableAds, ui.adblock.acceptableAds());
             String state = ui.adblock.briefStatus();
             if (!TextUtils.equals(status.getText(), state)) status.setText(state);
             long[] counts = {ui.adblock.ruleCount(), ui.adblock.totalBlocked()};
@@ -112,7 +130,7 @@ final class AdBlockSettingsPage {
             if (scriptSelfTest.busyForReload() || ui.adblock.preparing()) {
                 throw new IllegalStateException("请等待用户脚本测试或订阅更新结束");
             }
-            if (!test.retryFailed(activity)) ui.toast(activity, "当前没有失败项");
+            if (!test.retryFailed(activity)) ui.toast(activity, Vi.t("当前没有失败项"));
         });
         prefs.row(prefs.screen, "停止测试", "保留已完成结果并清理临时数据", test::cancel);
         prefs.row(prefs.screen, "复制完整报告", "包含环境头、原生桥接状态、逐项耗时与结果",

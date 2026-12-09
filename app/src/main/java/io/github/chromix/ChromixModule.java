@@ -156,7 +156,7 @@ public final class ChromixModule extends XposedModule {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             HookStatus.reloadDeferred();
             moduleLog.foldedWarn(ModuleLog.Source.MODULE, "hot_reload_deferred",
-                    "热重载已推迟", "待重启", "原因：回调发生在主线程，请重启 Chrome 生效");
+                    Vi.t("热重载已推迟"), Vi.t("待重启"), Vi.t("原因：回调发生在主线程，请重启 Chrome 生效"));
             log("HOT_RELOAD_DEFERRED reason=main_thread");
             return false;
         }
@@ -168,7 +168,7 @@ public final class ChromixModule extends XposedModule {
                         || (ui != null && ui.busyForReload())) {
                     HookStatus.reloadDeferred();
                     moduleLog.foldedWarn(ModuleLog.Source.MODULE, "hot_reload_deferred",
-                            "热重载已推迟", "待重启", "原因：模块正忙或停留在设置页，请重启 Chrome 生效");
+                            Vi.t("热重载已推迟"), Vi.t("待重启"), Vi.t("原因：模块正忙或停留在设置页，请重启 Chrome 生效"));
                     log("HOT_RELOAD_DEFERRED reason=initializing_or_busy");
                     return false;
                 }

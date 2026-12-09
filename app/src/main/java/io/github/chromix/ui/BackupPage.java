@@ -4,6 +4,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.script.ScriptStore;
 import io.github.chromix.host.HookStatus;
 import io.github.chromix.core.BackupArchive;
@@ -84,11 +87,11 @@ final class BackupPage {
         actLp.topMargin = dp(10);
 
         Button exportBtn = material.compactPrimaryButton(context);
-        exportBtn.setText("导出备份");
+        exportBtn.setText(Vi.t("导出备份"));
         exportBtn.setOnClickListener(v -> {
             EnumSet<BackupArchive.Part> selected = selectedExportParts();
             if (selected.isEmpty()) {
-                NativeUi.snackbar(v, "请至少勾选一项导出内容", null, null);
+                NativeUi.snackbar(v, Vi.t("请至少勾选一项导出内容"), null, null);
                 return;
             }
             onExport.accept(selected);
@@ -98,7 +101,7 @@ final class BackupPage {
         actions.addView(exportBtn, expLp);
 
         Button importBtn = material.compactOutlinedButton(context);
-        importBtn.setText("恢复备份");
+        importBtn.setText(Vi.t("恢复备份"));
         importBtn.setOnClickListener(v -> onImport.run());
         actions.addView(importBtn, new LinearLayout.LayoutParams(-2, -2));
 
@@ -188,7 +191,7 @@ final class BackupPage {
         Context ctx = dialog.getContext();
 
         LinearLayout box = NativeUi.dialogContainer(ctx);
-        box.addView(NativeUi.dialogTitle(ctx, "恢复数据备份", false),
+        box.addView(NativeUi.dialogTitle(ctx, Vi.t("恢复数据备份"), false),
                 new LinearLayout.LayoutParams(-1, -2));
 
         String meta = formatManifestMeta(preview);
@@ -245,7 +248,7 @@ final class BackupPage {
         securityBanner.setPaddingRelative(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
 
         Button confirmBtn = material.compactPrimaryButton(ctx);
-        confirmBtn.setText("恢复");
+        confirmBtn.setText(Vi.t("恢复"));
 
         Runnable syncSelection = () -> {
             confirmBtn.setEnabled(!chosen.isEmpty());
@@ -284,7 +287,7 @@ final class BackupPage {
         actLp.topMargin = dp(ctx, 12);
 
         Button cancelBtn = material.compactNeutralButton(ctx);
-        cancelBtn.setText("取消");
+        cancelBtn.setText(Vi.t("取消"));
         cancelBtn.setOnClickListener(v -> dialog.dismiss());
         actions.addView(cancelBtn, new LinearLayout.LayoutParams(-2, -2));
 

@@ -1,5 +1,7 @@
 package io.github.chromix.ui;
 
+import io.github.chromix.Vi;
+
 
 
 
@@ -107,7 +109,7 @@ public final class ChromeUiHooks {
                         if (Integer.valueOf(MENU_ID).equals(values.get(idKey))) return;
                     }
                     for (int menuId : new int[]{MENU_ID, ADBLOCK_MENU_ID}) {
-                        String title = menuId == MENU_ID ? "用户脚本" : "广告拦截";
+                        String title = menuId == MENU_ID ? Vi.t("用户脚本") : Vi.t("广告拦截");
                         Object builder = ChromeHostResolver.call("menu_builder", null,
                                 ChromeHostResolver.get("menu_handler", hook.thisObject), menuId, true);
                         Object model = ChromeHostResolver.call("menu_model", builder);
@@ -207,8 +209,8 @@ public final class ChromeUiHooks {
         Object row = HostReflection.newInstance(preference,
                 new Class<?>[]{Context.class, AttributeSet.class}, context, null);
         ChromeHostResolver.call("preference_key", row, key);
-        ChromeHostResolver.call("preference_title", row, title);
-        ChromeHostResolver.call("preference_summary", row, summary);
+        ChromeHostResolver.call("preference_title", row, Vi.t(title));
+        ChromeHostResolver.call("preference_summary", row, Vi.t(summary));
         ChromeHostResolver.call("preference_order", row, order);
         ChromeHostResolver.set("preference_fragment", row, ChromeSettingsPages.fragment(key));
         ((Bundle) ChromeHostResolver.call("preference_extras", row)).putString(ChromeSettingsPages.ROUTE, key);
@@ -218,7 +220,7 @@ public final class ChromeUiHooks {
     private static void visible(Activity activity, Runnable action) {
         try { if (!activity.isFinishing() && !activity.isDestroyed()) action.run(); }
         catch (Throwable failure) {
-            log(failure); Toast.makeText(activity, "用户脚本界面打开失败，请检查模块日志", Toast.LENGTH_LONG).show();
+            log(failure); Toast.makeText(activity, Vi.t("用户脚本界面打开失败，请检查模块日志"), Toast.LENGTH_LONG).show();
         }
     }
     private static void safely(Runnable action) {

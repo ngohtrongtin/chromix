@@ -8,11 +8,12 @@ import java.util.Set;
 import static org.junit.Assert.*;
 
 public class AdBlockPresetsTest {
-    @Test public void catalogHasAllTwelveUboMobilePresetsWithExpectedGroupsAndTrust() throws Exception {
-        assertEquals(12, AdBlockPresets.ALL.size());
+    @Test public void catalogHasAllBuiltInPresetsWithExpectedGroupsAndTrust() throws Exception {
+        assertEquals(14, AdBlockPresets.ALL.size());
         assertEquals(5, AdBlockPresets.byGroup(AdBlockPresets.GROUP_UBO_CORE).size());
-        assertEquals(4, AdBlockPresets.byGroup(AdBlockPresets.GROUP_GENERAL).size());
+        assertEquals(5, AdBlockPresets.byGroup(AdBlockPresets.GROUP_GENERAL).size());
         assertEquals(3, AdBlockPresets.byGroup(AdBlockPresets.GROUP_MOBILE_CN).size());
+        assertEquals(1, AdBlockPresets.byGroup(AdBlockPresets.GROUP_VI).size());
 
         Set<String> urls = new HashSet<>();
         JSONArray subs = new JSONArray();
@@ -40,27 +41,27 @@ public class AdBlockPresetsTest {
         }
         assertEquals(5, trustedCount);
         AdBlockConfig parsed = AdBlockConfig.parse(AdBlockConfig.defaults().toJson().put("subscriptions", subs));
-        assertEquals(12, parsed.subscriptionCount);
+        assertEquals(14, parsed.subscriptionCount);
         assertFalse(AdBlockPresets.isPreset("https://example.com/custom.txt"));
         assertFalse(AdBlockPresets.isBuiltinTrusted("https://example.com/custom.txt"));
     }
 
-    @Test public void recommendedMobileDefaultsEnableElevenWithoutRemovingCustomSources() throws Exception {
-        assertEquals(11, AdBlockPresets.mobileRecommended().size());
+    @Test public void recommendedMobileDefaultsEnableTwelveWithoutRemovingCustomSources() throws Exception {
+        assertEquals(12, AdBlockPresets.mobileRecommended().size());
         JSONArray sources = new JSONArray();
         sources.put(new JSONObject().put("url", "https://example.com/my-custom.txt")
                 .put("title", "Custom").put("enabled", true));
         sources.put(AdBlockPresets.toSubscriptionJson(AdBlockPresets.ALL.get(11), true));
         int count = AdBlockPresets.enableRecommended(sources);
-        assertEquals(11, count);
-        assertEquals(13, sources.length());
+        assertEquals(12, count);
+        assertEquals(14, sources.length());
         assertEquals("https://example.com/my-custom.txt", sources.getJSONObject(0).getString("url"));
         assertTrue(sources.getJSONObject(0).getBoolean("enabled"));
         assertEquals("adguard-mobile-app-banners", AdBlockPresets.find(sources.getJSONObject(1).getString("url")).id());
         assertTrue(sources.getJSONObject(1).getBoolean("enabled"));
         // Calling again updates in-place instead of duplicating presets.
         AdBlockPresets.enableRecommended(sources);
-        assertEquals(13, sources.length());
+        assertEquals(14, sources.length());
         assertFalse(AdBlockPresets.mirrors("https://filters.adtidy.org/extension/ublock/filters/11.txt").isEmpty());
         assertFalse(AdBlockPresets.mirrors("https://filters.adtidy.org/extension/ublock/filters/224.txt").isEmpty());
         assertFalse(AdBlockPresets.mirrors("https://filters.adtidy.org/extension/ublock/filters/20.txt").isEmpty());
@@ -72,7 +73,7 @@ public class AdBlockPresetsTest {
         AdBlockConfig defaults = AdBlockConfig.defaults();
         JSONObject json = defaults.toJson();
         assertFalse(json.getBoolean("enabled"));
-        assertEquals(12, defaults.subscriptionCount);
+        assertEquals(14, defaults.subscriptionCount);
         JSONArray subs = json.getJSONArray("subscriptions");
         int enabledCount = 0;
         for (int i = 0; i < subs.length(); i++) {
@@ -82,6 +83,6 @@ public class AdBlockPresetsTest {
             assertEquals(preset.mobileDefault(), sub.getBoolean("enabled"));
             if (sub.getBoolean("enabled")) enabledCount++;
         }
-        assertEquals(11, enabledCount);
+        assertEquals(12, enabledCount);
     }
 }

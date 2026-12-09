@@ -3,6 +3,9 @@ package io.github.chromix.ui;
 
 
 
+
+
+import io.github.chromix.Vi;
 import io.github.chromix.script.UserScript;
 import io.github.chromix.adblock.AdBlockPageLog;
 import android.content.ClipData;
@@ -62,7 +65,7 @@ public final class AdBlockPageLogPage extends LinearLayout {
         addView(header, new LayoutParams(-1, -2));
 
         search = material.inputNoAutofill(context);
-        search.setHint("搜索网址、类型或命中规则");
+        search.setHint(Vi.t("搜索网址、类型或命中规则"));
         search.setSingleLine(true);
         search.setTextSize(15);
         search.setMinHeight(dp(48));
@@ -78,7 +81,7 @@ public final class AdBlockPageLogPage extends LinearLayout {
         summary.setPadding(0, dp(10), 0, dp(8));
         header.addView(summary, new LayoutParams(-1, -2));
 
-        TextView empty = label(14, false); empty.setText("当前页面暂无拦截记录");
+        TextView empty = label(14, false); empty.setText(Vi.t("当前页面暂无拦截记录"));
         empty.setGravity(Gravity.CENTER);
         addView(empty, new LayoutParams(-1, 0, 1));
         list = new ListView(context); list.setDivider(null);
@@ -146,9 +149,9 @@ public final class AdBlockPageLogPage extends LinearLayout {
             }
             rows = filtered;
         }
-        String label = "当前页面 · 已拦截 " + Math.max(total, allRows.size()) + " 次";
-        if (!q.isEmpty()) label += " · 匹配 " + rows.size() + " 条";
-        else if (total > allRows.size()) label += " · 显示最近 " + allRows.size() + " 条";
+        String label = Vi.t("当前页面 · 已拦截 ") + Math.max(total, allRows.size()) + Vi.t(" 次");
+        if (!q.isEmpty()) label += Vi.t(" · 匹配 ") + rows.size() + Vi.t(" 条");
+        else if (total > allRows.size()) label += Vi.t(" · 显示最近 ") + allRows.size() + Vi.t(" 条");
         summary.setText(label);
         adapter.notifyDataSetChanged();
         int position = 0;
@@ -192,7 +195,7 @@ public final class AdBlockPageLogPage extends LinearLayout {
         ClipboardManager cb = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
         if (cb == null) return;
         cb.setPrimaryClip(ClipData.newPlainText(label, text));
-        NativeUi.snackbar(this, "已复制" + label, null, null);
+        NativeUi.snackbar(this, Vi.t("已复制") + Vi.t(label), null, null);
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -204,7 +207,7 @@ public final class AdBlockPageLogPage extends LinearLayout {
 
     private Button smallAction(LinearLayout parent, String text, Runnable action) {
         Button b = material.compactOutlinedButton(getContext());
-        b.setText(text);
+        b.setText(Vi.t(text));
         b.setTextSize(12);
         b.setFocusable(false);
         b.setOnClickListener(v -> action.run());
@@ -264,7 +267,7 @@ public final class AdBlockPageLogPage extends LinearLayout {
             card.setFocusable(false);
             boolean open = expanded == entry.id();
             address.setMaxLines(open ? Integer.MAX_VALUE : 2); address.setText(entry.address());
-            meta.setText(typeLabel(entry.type()) + " · " + time.format(new Date(entry.time())));
+            meta.setText(Vi.t(typeLabel(entry.type())) + " · " + time.format(new Date(entry.time())));
             details.setMaxLines(open ? Integer.MAX_VALUE : 6); details.setText(entry.details());
             actionsRow.setVisibility(open ? VISIBLE : GONE);
             if (open) {

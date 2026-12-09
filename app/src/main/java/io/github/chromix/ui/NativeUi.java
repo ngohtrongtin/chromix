@@ -1,5 +1,6 @@
 package io.github.chromix.ui;
 
+import io.github.chromix.Vi;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
@@ -287,7 +288,7 @@ public final class NativeUi {
     public static android.widget.TextView dialogTitle(Context context, String text, boolean centered) {
         Context themed = settingsContext(context);
         android.widget.TextView title = new android.widget.TextView(themed);
-        title.setText(text);
+        title.setText(Vi.t(text));
         title.setTextSize(20);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setTextColor(color(themed, android.R.attr.textColorPrimary));
@@ -300,7 +301,7 @@ public final class NativeUi {
     public static android.widget.TextView dialogBody(Context context, String text, boolean centered) {
         Context themed = settingsContext(context);
         android.widget.TextView body = new android.widget.TextView(themed);
-        body.setText(text);
+        body.setText(Vi.t(text));
         body.setTextSize(14);
         body.setLineSpacing(0f, 1.42f);
         body.setTextColor(color(themed, android.R.attr.textColorSecondary));
@@ -385,6 +386,7 @@ public final class NativeUi {
             iconColor = color(themed, android.R.attr.textColorPrimary);
         }
 
+        description = Vi.t(description);
         Button button = new Button(themed, null, android.R.attr.borderlessButtonStyle);
         button.setText("");
         button.setMinWidth(0); button.setMinimumWidth(0);
@@ -440,7 +442,7 @@ public final class NativeUi {
     /** Styles a Button as a 34dp visual M3 Filter Chip inside a 48dp touch target. */
     static void styleFilterChip(Button chip, boolean active, String label) {
         Context ctx = chip.getContext();
-        chip.setText((active ? "✓ " : "") + label);
+        chip.setText((active ? "✓ " : "") + Vi.t(label));
         chip.setTextSize(13);
         chip.setMinWidth(dp(ctx, 56)); chip.setMinimumWidth(dp(ctx, 56));
         chip.setMinHeight(dp(ctx, 48)); chip.setMinimumHeight(dp(ctx, 48));
@@ -469,6 +471,8 @@ public final class NativeUi {
     /** Non-blocking M3 Snackbar overlay with optional action button; falls back to Toast if unattached. */
     public static void snackbar(View anchor, String message, String actionLabel, Runnable action) {
         if (anchor == null) return;
+        message = Vi.t(message);
+        if (actionLabel != null) actionLabel = Vi.t(actionLabel);
         Context context = settingsContext(anchor.getContext());
         android.view.ViewGroup host = findSnackbarHost(anchor);
         if (host == null) {
@@ -636,12 +640,12 @@ public final class NativeUi {
         OutlinedField(Context context, String label, String hint, String helperText,
                       boolean noAutofill, String trailingLabel, Runnable trailingAction) {
             Context themed = settingsContext(context);
-            this.helperText = helperText == null ? "" : helperText;
+            this.helperText = helperText == null ? "" : Vi.t(helperText);
             root = new android.widget.LinearLayout(themed);
             root.setOrientation(android.widget.LinearLayout.VERTICAL);
 
             labelView = new android.widget.TextView(themed);
-            labelView.setText(label);
+            labelView.setText(Vi.t(label));
             labelView.setTextSize(12);
             labelView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             labelView.setTextColor(color(themed, android.R.attr.textColorSecondary));
@@ -657,7 +661,7 @@ public final class NativeUi {
             root.addView(box, new android.widget.LinearLayout.LayoutParams(-1, -2));
 
             input = noAutofill ? inputNoAutofill(themed) : input(themed);
-            input.setHint(hint);
+            input.setHint(Vi.t(hint));
             input.setHintTextColor((color(themed, android.R.attr.textColorSecondary) & 0xffffff) | 0x99000000);
             input.setTextSize(15);
             input.setSingleLine(true);
@@ -665,12 +669,12 @@ public final class NativeUi {
             input.setBackgroundTintList(null);
             input.setPadding(0, dp(themed, 8), 0, dp(themed, 8));
             input.setMinHeight(dp(themed, 44));
-            input.setContentDescription(label);
+            input.setContentDescription(Vi.t(label));
             box.addView(input, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
 
             if (trailingLabel != null && trailingAction != null) {
                 Button trail = compactNeutralButton(themed);
-                trail.setText(trailingLabel);
+                trail.setText(Vi.t(trailingLabel));
                 trail.setTextSize(12);
                 trail.setMinWidth(dp(themed, 52)); trail.setMinimumWidth(dp(themed, 52));
                 trail.setPaddingRelative(dp(themed, 12), 0, dp(themed, 12), 0);
@@ -708,7 +712,7 @@ public final class NativeUi {
 
         public void setError(String message) {
             hasError = message != null && !message.isEmpty();
-            String shown = hasError ? message : helperText;
+            String shown = hasError ? Vi.t(message) : helperText;
             supporting.setText(shown);
             supporting.setVisibility(shown.isEmpty() ? View.GONE : View.VISIBLE);
             syncState();
@@ -741,7 +745,7 @@ public final class NativeUi {
                 ? clip.getItemAt(0).coerceToText(activity) : null;
         String pasted = text == null ? "" : text.toString().trim();
         if (pasted.isEmpty()) {
-            field.setError("剪贴板为空");
+            field.setError(Vi.t("剪贴板为空"));
             return;
         }
         String current = field.input.getText().toString();
@@ -779,7 +783,7 @@ public final class NativeUi {
 
     static android.widget.TextView reloadDeferredBanner(Context context) {
         android.widget.TextView banner = new android.widget.TextView(context);
-        banner.setText("模块已更新，重启 Chrome 后完整生效");
+        banner.setText(Vi.t("模块已更新，重启 Chrome 后完整生效"));
         banner.setTextSize(13);
         banner.setTextColor(warning(context));
         banner.setBackground(shape(context, warningContainer(context), 16));

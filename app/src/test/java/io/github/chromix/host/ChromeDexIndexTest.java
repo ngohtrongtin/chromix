@@ -264,7 +264,7 @@ public class ChromeDexIndexTest {
         assertEquals("iconView", result.members().get("page_info_row_icon").name());
         assertEquals("titleView", result.members().get("page_info_row_title").name());
         assertEquals("subView", result.members().get("page_info_row_subtitle").name());
-        assertEquals("匹配 2 · 当前页面已启用", ChromePageInfoHooks.scriptSummary(true, true, 2).subtitle());
+        assertEquals("Khớp 2 · Trang hiện tại đã bật", ChromePageInfoHooks.scriptSummary(true, true, 2).subtitle());
 
         assertEquals(ChromePageInfoHooks.Tone.ACCENT, ChromePageInfoHooks.scriptSummary(true, true, 2).tone());
         assertEquals("匹配 2", ChromePageInfoHooks.scriptSummary(true, true, 2).badge());

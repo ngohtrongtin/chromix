@@ -10,13 +10,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Pinned built-in mobile filter lists matching upstream uBlock Origin assets.json (disabled until opted in). */
+/** Pinned built-in mobile filter lists matching upstream uBlock Origin assets.json. */
 public final class AdBlockPresets {
     public static final String GROUP_UBO_CORE = "uBO 核心规则";
     public static final String GROUP_GENERAL = "通用基础拦截";
     public static final String GROUP_MOBILE_CN = "移动端与中文区域";
+    public static final String GROUP_VI = "Vietnamese regional";
     public static final String GROUP_CUSTOM = "自定义订阅";
-    public static final List<String> PRESET_GROUPS = List.of(GROUP_UBO_CORE, GROUP_GENERAL, GROUP_MOBILE_CN);
+    public static final String ABPVN_URL = "https://raw.githubusercontent.com/abpvn/abpvn/master/filter/abpvn.txt";
+    public static final String ACCEPTABLE_ADS_URL = "https://easylist-downloads.adblockplus.org/exceptionrules.txt";
+    public static final List<String> PRESET_GROUPS = List.of(GROUP_UBO_CORE, GROUP_GENERAL, GROUP_MOBILE_CN, GROUP_VI);
 
     public record Preset(String id, String title, String url, String group, boolean trusted,
                          boolean mobileDefault, String summary, List<String> mirrors) {}
@@ -65,7 +68,11 @@ public final class AdBlockPresets {
                     "https://filters.adtidy.org/extension/ublock/filters/20.txt", GROUP_MOBILE_CN, false,
                     false, "屏蔽移动端「打开 App / 下载应用」提示条",
                     List.of("https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/platforms/extension/ublock/filters/20.txt",
-                            "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/platforms/extension/ublock/filters/20.txt"))
+                            "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/platforms/extension/ublock/filters/20.txt")),
+            new Preset("abpvn", "ABPVN List", ABPVN_URL, GROUP_VI, false,
+                    true, "Vietnamese regional ads, popups, malicious links, and tracking", List.of()),
+            new Preset("acceptable-ads", "Acceptable Ads", ACCEPTABLE_ADS_URL, GROUP_GENERAL, false,
+                    false, "Opt-in exception list for non-intrusive ads; keeps built-in exception rules", List.of())
     );
 
     private static final Map<String, Preset> BY_URL;
@@ -128,6 +135,36 @@ public final class AdBlockPresets {
             enabled++;
         }
         return enabled;
+    }
+
+    /** Enable CocCoc-lite: recommended filters + Vietnamese list + tracking/malicious protection. */
+    public static void enableCocCocMode(JSONArray sources) throws JSONException {
+        enableRecommended(sources);
+        setSubscriptionEnabled(sources, ABPVN_URL, true);
+        if (!hasSubscription(sources, ACCEPTABLE_ADS_URL)) {
+            sources.put(toSubscriptionJson(find(ACCEPTABLE_ADS_URL), false));
+        }
+    }
+
+    /** Toggle a known preset without disturbing custom sources, custom rules, or site exceptions. */
+    public static void setSubscriptionEnabled(JSONArray sources, String url, boolean enabled) throws JSONException {
+        for (int i = 0; i < sources.length(); i++) {
+            JSONObject source = sources.optJSONObject(i);
+            if (source != null && url.equals(source.optString("url"))) {
+                source.put("enabled", enabled);
+                return;
+            }
+        }
+        Preset preset = find(url);
+        if (preset != null) sources.put(toSubscriptionJson(preset, enabled));
+    }
+
+    private static boolean hasSubscription(JSONArray sources, String url) {
+        for (int i = 0; i < sources.length(); i++) {
+            JSONObject source = sources.optJSONObject(i);
+            if (source != null && url.equals(source.optString("url"))) return true;
+        }
+        return false;
     }
 
     static JSONObject toSubscriptionJson(Preset preset, boolean enabled) throws JSONException {

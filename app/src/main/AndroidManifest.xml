@@ -33,15 +33,15 @@
         <activity
             android:name=".AboutActivity"
             android:exported="false"
-            android:label="关于" />
+            android:label="Giới thiệu" />
         <activity
             android:name=".LicensesActivity"
             android:exported="false"
-            android:label="开放源代码许可" />
+            android:label="Giấy phép mã nguồn mở" />
         <activity
             android:name=".ScriptEditorActivity"
             android:exported="true"
-            android:label="脚本编辑器"
+            android:label="Trình soạn thảo script"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
     </application>

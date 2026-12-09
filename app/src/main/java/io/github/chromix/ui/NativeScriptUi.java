@@ -6,6 +6,7 @@ package io.github.chromix.ui;
 
 
 import io.github.chromix.BuildConfig;
+import io.github.chromix.Vi;
 import io.github.chromix.script.ScriptDetails;
 import io.github.chromix.script.ScriptDownloadPicker;
 import io.github.chromix.script.ScriptEngine;
@@ -102,7 +103,7 @@ public final class NativeScriptUi {
     Dialog dialog(Activity activity, String title, boolean panel) {
         Dialog dialog = new Dialog(NativeUi.settingsContext(activity));
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setTitle(title);
+        dialog.setTitle(Vi.t(title));
         windows.computeIfAbsent(activity, ignored -> new ArrayList<>()).add(new WeakReference<>(dialog));
         return dialog;
     }
@@ -115,7 +116,7 @@ public final class NativeScriptUi {
     }
 
     TextView text(ViewGroup parent, String value, int size) {
-        TextView view = new TextView(parent.getContext()); view.setText(value); view.setTextSize(size);
+        TextView view = new TextView(parent.getContext()); view.setText(Vi.t(value)); view.setTextSize(size);
         view.setTextColor(NativeUi.color(parent.getContext(), android.R.attr.textColorPrimary));
         view.setPadding(0, dp(parent.getContext(), 3), 0, dp(parent.getContext(), 3));
         parent.addView(view); return view;
@@ -127,7 +128,7 @@ public final class NativeScriptUi {
 
     Button button(LinearLayout parent, String title, boolean primary, Runnable action) {
         Button view = material.button(parent.getContext(), primary);
-        view.setText(title); view.setAllCaps(false); view.setTextSize(14);
+        view.setText(Vi.t(title)); view.setAllCaps(false); view.setTextSize(14);
         view.setMinHeight(dp(parent.getContext(), 48));
         view.setMinimumWidth(0); view.setMinWidth(0);
         view.setOnClickListener(v -> attempt(parent.getContext(), action));
@@ -154,7 +155,7 @@ public final class NativeScriptUi {
     }
 
     String updatedDate(long millis) {
-        return millis == 0 ? "暂无记录" : java.text.DateFormat.getDateTimeInstance(
+        return millis == 0 ? Vi.t("暂无记录") : java.text.DateFormat.getDateTimeInstance(
                 java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new java.util.Date(millis));
     }
 
@@ -176,7 +177,8 @@ public final class NativeScriptUi {
         LinearLayout row = actions(parent);
         for (String[] link : new String[][]{{"主页", home}, {"支持", support}}) {
             if (link[1].isEmpty()) continue;
-            TextView view = new TextView(context); view.setText(link[0]); view.setTextSize(13);
+            String translatedLabel = Vi.t(link[0]);
+            TextView view = new TextView(context); view.setText(translatedLabel); view.setTextSize(13);
             view.setGravity(Gravity.CENTER_VERTICAL); view.setMinHeight(dp(context, 48));
             view.setPadding(0, 0, dp(context, 20), 0);
             android.content.res.ColorStateList tint = NativeUi.enabledColors(NativeUi.accent(context));
@@ -184,7 +186,7 @@ public final class NativeScriptUi {
             ChromeUiIcon icon = new ChromeUiIcon(context, link[0]); icon.setTintList(tint);
             icon.setBounds(0, 0, dp(context, 16), dp(context, 16));
             view.setCompoundDrawablesRelative(icon, null, null, null); view.setCompoundDrawablePadding(dp(context, 5));
-            view.setContentDescription(link[0] + "：" + link[1]); view.setTooltipText(link[1]);
+            view.setContentDescription(translatedLabel + "：" + link[1]); view.setTooltipText(link[1]);
             android.util.TypedValue ripple = new android.util.TypedValue();
             context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
             if (ripple.resourceId != 0) view.setBackground(context.getDrawable(ripple.resourceId));
@@ -197,7 +199,7 @@ public final class NativeScriptUi {
     Button compactAction(LinearLayout row, String icon, String label, Runnable action) {
         Context context = row.getContext();
         Button button = material.button(context, false);
-        button.setText(label); button.setTextSize(14); button.setAllCaps(false);
+        button.setText(Vi.t(label)); button.setTextSize(14); button.setAllCaps(false);
         button.setMinWidth(0); button.setMinimumWidth(0);
         button.setMinHeight(0); button.setMinimumHeight(0);
         int padding = label.isEmpty() ? 0 : dp(context, 12);
@@ -218,7 +220,8 @@ public final class NativeScriptUi {
 
     Button iconAction(LinearLayout row, String icon, String description, Runnable action) {
         Button button = compactAction(row, icon, "", action);
-        button.setContentDescription(description); button.setTooltipText(description);
+        String translated = Vi.t(description);
+        button.setContentDescription(translated); button.setTooltipText(translated);
         return button;
     }
 
@@ -271,12 +274,12 @@ public final class NativeScriptUi {
 
         if (negative != null) {
             Button cancel = material.tonalButton(context);
-            cancel.setText(negative);
+            cancel.setText(Vi.t(negative));
             cancel.setOnClickListener(v -> dialog.dismiss());
             actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
         }
         Button accept = danger ? material.dangerButton(context) : material.button(context, true);
-        accept.setText(positive);
+        accept.setText(Vi.t(positive));
         accept.setOnClickListener(v -> { dialog.dismiss(); accepted.run(); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         if (negative != null) lp.setMarginStart(dp(context, 8));
@@ -358,7 +361,7 @@ public final class NativeScriptUi {
             };
         } catch (Exception failure) {
             LinearLayout layout = column(page.activity);
-            text(layout, "页面打开失败：" + failure.getMessage(), 16);
+            text(layout, Vi.t("页面打开失败：") + failure.getMessage(), 16);
             button(layout, "返回", page::finish);
             return layout;
         }
@@ -440,7 +443,7 @@ public final class NativeScriptUi {
                 Object scripts = prefs.linkToggle(features, "启用用户脚本", "脚本设置与权限",
                         () -> pages.open(activity, "script_settings"), () -> store.allowed("global"), value -> {
                             store.policy("global", value);
-                            toast(activity, "刷新页面后生效；已运行脚本需刷新停止");
+                            toast(activity, Vi.t("刷新页面后生效；已运行脚本需刷新停止"));
                             page.refresh.run();
                         });
                 Object adSwitch = prefs.toggle(features, "启用广告过滤", "普通标签页的网络过滤和元素隐藏，开启后请刷新网页",
@@ -552,7 +555,7 @@ public final class NativeScriptUi {
                 });
                 prefs.row(prefs.screen, "重跑失败项", "仅重新执行包含上次失败用例的分组，保留其余结果", () -> {
                     if (adblock.selfTest.busy()) throw new IllegalStateException("请等待广告拦截测试结束");
-                    if (!selfTest.retryFailed(activity)) toast(activity, "当前没有失败项");
+                    if (!selfTest.retryFailed(activity)) toast(activity, Vi.t("当前没有失败项"));
                 });
                 prefs.row(prefs.screen, "停止测试", "保留本轮已完成的结果", selfTest::cancel);
                 prefs.row(prefs.screen, "复制完整报告", "包含模块和 Chrome 版本、原生桥接、耗时及逐项结果", () -> {
@@ -603,7 +606,7 @@ public final class NativeScriptUi {
                 activity.getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard == null) throw new IllegalStateException("剪贴板不可用");
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, report));
-        toast(activity, "测试报告已复制");
+        toast(activity, Vi.t("测试报告已复制"));
     }
 
     void showGroupPicker(Activity activity, String title, String[] labels, java.util.function.IntConsumer onPick) {
@@ -623,7 +626,7 @@ public final class NativeScriptUi {
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             TextView item = new TextView(ctx);
-            item.setText(labels[i]);
+            item.setText(Vi.t(labels[i]));
             item.setTextSize(15);
             item.setTextColor(itemText);
             item.setMinHeight(dp(ctx, 48));
@@ -645,7 +648,7 @@ public final class NativeScriptUi {
         actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         ((LinearLayout.LayoutParams) actions.getLayoutParams()).topMargin = dp(ctx, 16);
         Button cancel = material.tonalButton(ctx);
-        cancel.setText("取消");
+        cancel.setText(Vi.t("取消"));
         cancel.setOnClickListener(v -> dialog.dismiss());
         actions.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
         NativeUi.presentDialog(activity, dialog, layout, 400);
@@ -687,12 +690,12 @@ public final class NativeScriptUi {
         catch (Exception ignored) { tabId = -1; }
         final int targetId = tabId;
         if (targetId < 0) {
-            toast(activity, "请手动刷新当前页面");
+            toast(activity, Vi.t("请手动刷新当前页面"));
             return;
         }
         network.submit(() -> {
             boolean ok = ScriptDevTools.reloadTab(targetId);
-            if (!ok) post(() -> toast(activity, "自动刷新未就绪，请手动刷新页面"));
+            if (!ok) post(() -> toast(activity, Vi.t("自动刷新未就绪，请手动刷新页面")));
         });
     }
 
@@ -740,7 +743,7 @@ public final class NativeScriptUi {
     void panelSwitch(LinearLayout parent, String label, boolean checked, java.util.function.Consumer<Boolean> change) {
         CompoundButton toggle = material.toggle(parent.getContext());
         toggle.setChecked(checked); toggle.setMinHeight(dp(parent.getContext(), 48));
-        toggle.setContentDescription(label); toggle.setTooltipText(label);
+        String translated = Vi.t(label); toggle.setContentDescription(translated); toggle.setTooltipText(translated);
         toggle.setOnCheckedChangeListener((view, enabled) -> attempt(parent.getContext(), () -> change.accept(enabled)));
         parent.addView(toggle, new LinearLayout.LayoutParams(-2, -2));
     }
@@ -774,6 +777,8 @@ public final class NativeScriptUi {
     void attempt(Context context, Runnable action) {
         try { action.run(); } catch (Throwable failure) { toast(context, "操作失败：" + failure.getMessage()); }
     }
-    void toast(Context context, String value) { Toast.makeText(context, value == null ? "操作失败" : value, Toast.LENGTH_LONG).show(); }
+    void toast(Context context, String value) {
+        Toast.makeText(context, value == null ? Vi.t("操作失败") : Vi.t(value), Toast.LENGTH_LONG).show();
+    }
 
 }
