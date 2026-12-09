@@ -15,6 +15,7 @@ Không cần chuyển sang trình duyệt sửa đổi; tích hợp trực tiế
 ### 2. Chặn quảng cáo (dựa trên uBlock Origin core)
 - **Sẵn sàng dùng ngay**: Có sẵn các subscription chặn quảng cáo mobile phổ biến; hỗ trợ subscription tùy chỉnh, rule tùy chỉnh và mở khóa per-site một chạm.
 - **Khả năng filter đầy đủ**: Chặn network request, dọn tham số tracking trên URL (`removeparam`), ẩn phần tử quảng cáo, redirect resource tích hợp, inject Scriptlet, và **chọn phần tử trên trang để chặn trực tiếp**.
+- **CocCoc-lite (tùy chọn)**: Bật một chạm các recommended filters, **ABPVN** tiếng Việt, tracking/malicious/privacy protection; **Acceptable Ads** là exception list riêng, mặc định tắt. Hỗ trợ bật/tắt per-page / per-site; custom subscriptions, custom rules, custom `@@`, site exceptions không bị xóa.
 
 ### 3. Tăng cường Chrome native
 - **Chuyển download sang downloader ngoài**: Chặn download trên web và chuyển tiếp sang ADM, 1DM, Aria2 hoặc downloader bên thứ ba khác; có thể chuyển lại system download bất cứ lúc nào.
